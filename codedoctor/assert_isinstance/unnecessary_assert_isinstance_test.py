@@ -179,9 +179,7 @@ def test_a_report_with_exit_0_is_still_read(
     assert capsys.readouterr().out.endswith("0 errors, 0 warnings, 1 notes\n")
 
 
-def test_probed_mirrors_the_root_and_rewrites_only_probed_files(
-    tmp_path: Path,
-) -> None:
+def test_probed_mirrors_the_root_and_rewrites_only_probed_files(tmp_path: Path) -> None:
     root = tmp_path / "root"
     (root / "pkg" / "sub").mkdir(parents=True)
     (root / "pkg" / "sub" / "m.py").write_text(_SOURCE)
@@ -457,10 +455,7 @@ def test_an_unnecessary_assert_fails_and_fix_deletes_it(
     ("marker", "expected"),
     [
         ("  # house-ignore[unnecessary-assert-isinstance] -- Kept on purpose.", ""),
-        (
-            "  # house-ignore[digits] -- Other rule.",
-            _FINDING,
-        ),
+        ("  # house-ignore[digits] -- Other rule.", _FINDING),
     ],
     ids=["named", "other-rule"],
 )
@@ -565,9 +560,7 @@ def test_ty_needs_an_assert_that_changes_a_diagnostic_on_an_already_flagged_line
         {needed},
         root=tmp_path,
         checkers=[_TY],
-    ) == {
-        needed,
-    }
+    ) == {needed}
 
 
 @pytest.mark.parametrize("status", [2, 101])
@@ -835,10 +828,7 @@ def test_the_probe_binds_no_name_the_source_may_use(tmp_path: Path) -> None:
 def test_a_pyproject_without_a_tool_table_is_not_the_root(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\n')
     assert (
-        unnecessary_assert_isinstance.project_root(
-            tmp_path,
-            tool="basedpyright",
-        )
+        unnecessary_assert_isinstance.project_root(tmp_path, tool="basedpyright")
         == tmp_path.resolve()
     )
 
@@ -892,11 +882,7 @@ def _fake_checker_run(
     ("name", "report", "options"),
     [
         ("ty", "", ["check", "--output-format", "concise"]),
-        (
-            "basedpyright",
-            '{"generalDiagnostics": []}',
-            ["--threads=1", "--outputjson"],
-        ),
+        ("basedpyright", '{"generalDiagnostics": []}', ["--threads=1", "--outputjson"]),
         (
             "pyrefly",
             '{"errors": []}',
@@ -940,9 +926,7 @@ def test_basedpyright_keys_default_a_missing_position_and_rule(
         files=[Path("m.py")],
     )
 
-    assert found == {
-        tmp_path / "m.py": Counter({"2:4: reportX m": 2, "0:0:  m": 1}),
-    }
+    assert found == {tmp_path / "m.py": Counter({"2:4: reportX m": 2, "0:0:  m": 1})}
 
 
 def test_pyrefly_keys_join_each_error_to_its_file(
@@ -1042,13 +1026,7 @@ def test_no_paths_checks_the_projects_loop_package(
     ) -> subprocess.CompletedProcess[str]:
         assert text
         seen.append(argv)
-        return run(
-            argv,
-            cwd=cwd,
-            capture_output=capture_output,
-            text=True,
-            check=check,
-        )
+        return run(argv, cwd=cwd, capture_output=capture_output, text=True, check=check)
 
     monkeypatch.setattr(subprocess, "run", record)
 
@@ -1298,10 +1276,7 @@ def test_the_project_root_is_the_nearest_basedpyright_config(tmp_path: Path) -> 
     bare = tmp_path / "pkg" / "deep"
     (tmp_path / "pyproject.toml").write_text("[tool.ruff]\n")
     assert (
-        unnecessary_assert_isinstance.project_root(
-            bare,
-            tool="basedpyright",
-        )
+        unnecessary_assert_isinstance.project_root(bare, tool="basedpyright")
         == bare.resolve()
     )
 
@@ -1704,11 +1679,7 @@ def test_pyrefly_drops_the_probes_own_findings(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The unimported ``reveal_type`` and a non-``Never`` reveal are not reported."""
-    _pyrefly_project(
-        tmp_path,
-        monkeypatch,
-        _PYREFLY_NARROWING,
-    )
+    _pyrefly_project(tmp_path, monkeypatch, _PYREFLY_NARROWING)
     monkeypatch.setattr(sys, "argv", ["check.py", "--threads", "1", "m.py"])
 
     assert unnecessary_assert_isinstance.main() == 0
@@ -1722,11 +1693,7 @@ def test_pyrefly_errors_fail_the_run_at_checkout_columns(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A finding after the probe on the assert's line shifts back past it."""
-    _pyrefly_project(
-        tmp_path,
-        monkeypatch,
-        _PYREFLY_BAD_RETURN,
-    )
+    _pyrefly_project(tmp_path, monkeypatch, _PYREFLY_BAD_RETURN)
     monkeypatch.setattr(sys, "argv", ["check.py", "--threads", "1", "m.py"])
 
     assert unnecessary_assert_isinstance.main() == 1
@@ -1801,9 +1768,7 @@ def test_pyrefly_diagnostics_map_severities_and_shift_past_the_probe(
     ]
 
 
-def test_a_file_edited_during_the_check_never_reports_its_probe(
-    tmp_path: Path,
-) -> None:
+def test_a_file_edited_during_the_check_never_reports_its_probe(tmp_path: Path) -> None:
     """Probes are found in the text the checker read, not in the live checkout."""
     source = "def f(x: int) -> None:\n    assert isinstance(x, int)\n"
     overlay = tmp_path / "overlay"
@@ -1871,10 +1836,7 @@ def test_the_project_root_follows_the_checker(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text("[tool.pyrefly]\n")
     (tmp_path / "pkg").mkdir()
     assert (
-        unnecessary_assert_isinstance.project_root(
-            tmp_path / "pkg",
-            tool="pyrefly",
-        )
+        unnecessary_assert_isinstance.project_root(tmp_path / "pkg", tool="pyrefly")
         == tmp_path.resolve()
     )
     assert (
@@ -1936,13 +1898,7 @@ def _replay_clean_ty(monkeypatch: pytest.MonkeyPatch) -> None:
         assert text
         if Path(argv[0]).name == "ty":
             return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
-        return run(
-            argv,
-            cwd=cwd,
-            capture_output=capture_output,
-            text=True,
-            check=check,
-        )
+        return run(argv, cwd=cwd, capture_output=capture_output, text=True, check=check)
 
     monkeypatch.setattr(subprocess, "run", replay)
 
@@ -2049,12 +2005,7 @@ def _notes_only_basedpyright(
     )
 
 
-def _project(
-    root: Path,
-    *,
-    monkeypatch: pytest.MonkeyPatch,
-    lint: str = "",
-) -> None:
+def _project(root: Path, *, monkeypatch: pytest.MonkeyPatch, lint: str = "") -> None:
     """Make ``root`` the cwd: a basedpyright project holding ``m.py``."""
     (root / "pyproject.toml").write_text(
         '[tool.basedpyright]\ntypeCheckingMode = "recommended"\n'
@@ -2286,11 +2237,7 @@ def test_explicit_checker_choices_dispatch_and_fix_only_with_agreement(
         config.write("[tool.pyrefly]\n")
     other = "pyrefly" if checker == "basedpyright" else "basedpyright"
     typecheckers = ["pyrefly", "basedpyright"] if agreement == "both" else [agreement]
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        _MainReplay(root=tmp_path, needed_by=other),
-    )
+    monkeypatch.setattr(subprocess, "run", _MainReplay(root=tmp_path, needed_by=other))
     kept = other in typecheckers
 
     assert _main(

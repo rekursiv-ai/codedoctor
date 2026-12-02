@@ -352,9 +352,7 @@ def test_changed_diffs_the_worktree_against_the_backbone_commit() -> None:
     ]
 
 
-def test_the_fingerprint_moves_with_content_deletion_and_commit(
-    tmp_path: Path,
-) -> None:
+def test_the_fingerprint_moves_with_content_deletion_and_commit(tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text("one")
     first = backbone.fingerprint(tmp_path, sha=_SHA, paths=["a.py"])
 
@@ -499,11 +497,10 @@ def test_the_stamp_describes_the_copied_content_not_an_earlier_read(
         )
         == ""
     )
-    assert backbone.overlay_problem(
-        caches,
-        root=root,
-        output=_git(diff="a.py\0"),
-    ) == ("", overlay)
+    assert backbone.overlay_problem(caches, root=root, output=_git(diff="a.py\0")) == (
+        "",
+        overlay,
+    )
 
 
 def test_existing_readers_keep_the_old_index_after_publication(tmp_path: Path) -> None:
@@ -524,10 +521,7 @@ def test_existing_readers_keep_the_old_index_after_publication(tmp_path: Path) -
     with closing(sqlite3.connect(overlay)) as reader:
         assert reader.execute(
             "SELECT file_path FROM nodes ORDER BY file_path",
-        ).fetchall() == [
-            ("a.py",),
-            ("b.py",),
-        ]
+        ).fetchall() == [("a.py",), ("b.py",)]
 
 
 def test_an_empty_overlay_initializes_when_source_arrives(tmp_path: Path) -> None:
@@ -845,11 +839,7 @@ def test_an_unfetched_commit_is_a_problem_for_readers_too(tmp_path: Path) -> Non
 
     assert (
         "git fetch origin"
-        in backbone.overlay_problem(
-            caches,
-            root=root,
-            output=_git(diff=None),
-        )[0]
+        in backbone.overlay_problem(caches, root=root, output=_git(diff=None))[0]
     )
 
 

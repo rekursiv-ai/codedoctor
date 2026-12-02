@@ -20,12 +20,7 @@ import sys
 
 import pytest
 
-from codedoctor.lint import (
-    checker,
-    custom_types,
-    house_ignore,
-    rules,
-)
+from codedoctor.lint import checker, custom_types, house_ignore, rules
 from codedoctor.lint.checker import Exclusion, Rule, run
 from codedoctor.lint.custom_types import Finding, Unit
 from codedoctor.lint.rules import (
@@ -277,11 +272,7 @@ def test_shipped_kinds_are_python_pyi_and_jupyter(tmp_path: Path) -> None:
 def test_a_stub_still_gets_its_suppressions_checked(tmp_path: Path) -> None:
     stub = _write(tmp_path, "x: int  # type: ignore\n", name="m.pyi")
 
-    findings, _ = run(
-        [stub],
-        active=(rules.SuppressionFormRule(),),
-        fixing=frozenset(),
-    )
+    findings, _ = run([stub], active=(rules.SuppressionFormRule(),), fixing=frozenset())
 
     assert [(f.rule, f.line) for f in findings] == [("suppression-form", 1)]
 
@@ -510,14 +501,7 @@ def test_a_misspelled_setting_is_rejected(
     monkeypatch.setattr(
         sys,
         "argv",
-        [
-            "checker.py",
-            "--select",
-            "digits",
-            "--set",
-            "digits.min-digit=4",
-            str(path),
-        ],
+        ["checker.py", "--select", "digits", "--set", "digits.min-digit=4", str(path)],
     )
 
     with pytest.raises(SystemExit):
@@ -559,11 +543,7 @@ def test_only_the_named_rule_runs(
         tmp_path,
         "from dataclasses import dataclass\n\n@dataclass\nclass A:\n    x: int\n",
     )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["checker.py", "--select", "globals", str(path)],
-    )
+    monkeypatch.setattr(sys, "argv", ["checker.py", "--select", "globals", str(path)])
 
     assert checker.main() == 0
     assert capsys.readouterr().out == ""
@@ -578,11 +558,7 @@ def test_a_named_rule_reports(
         tmp_path,
         "from dataclasses import dataclass\n\n@dataclass\nclass A:\n    x: int\n",
     )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["checker.py", "--select", "dataclass", str(path)],
-    )
+    monkeypatch.setattr(sys, "argv", ["checker.py", "--select", "dataclass", str(path)])
 
     assert checker.main() == 1
     assert "[dataclass]" in capsys.readouterr().out
@@ -616,9 +592,7 @@ def test_suppressions_ties_sort_by_rule_name(tmp_path: Path) -> None:
     )
 
 
-def test_suppressions_skips_files_lint_would_report_unreadable(
-    tmp_path: Path,
-) -> None:
+def test_suppressions_skips_files_lint_would_report_unreadable(tmp_path: Path) -> None:
     good = _write(tmp_path, "x = 1  # house-ignore[digits] -- Why.\n")
     bad = tmp_path / "bad.py"
     bad.write_bytes(b"\xff  # house-ignore[globals] -- Why.\n")
@@ -918,10 +892,7 @@ def test_exclude_flag_is_repeatable(
                 "class B:\n    y: int\n"
             ),
         ),
-        (
-            "globals",
-            "MAX = 500\nMIN = 1  # house-ignore[globals] -- Shared default.\n",
-        ),
+        ("globals", "MAX = 500\nMIN = 1  # house-ignore[globals] -- Shared default.\n"),
         ("digits", "value = 12345\n"),
     ],
 )
@@ -1024,11 +995,7 @@ def test_a_path_two_rules_fixed_is_listed_once(tmp_path: Path) -> None:
     """``written`` is the set of changed files, not one entry per fixer."""
     path = _write(tmp_path, "x = 1zz\n")
 
-    _, written = run(
-        [path],
-        active=(_Trim(), _Trim()),
-        fixing=frozenset({"trim"}),
-    )
+    _, written = run([path], active=(_Trim(), _Trim()), fixing=frozenset({"trim"}))
 
     assert path.read_text() == "x = 1\n"
     assert written == (path,)
@@ -1061,11 +1028,7 @@ def test_a_finding_renders_as_path_line_rule_message(tmp_path: Path) -> None:
 def test_an_unparseable_file_is_skipped_silently(tmp_path: Path) -> None:
     """Ruff and ty both already report a syntax error; a third voice is noise."""
     path = _write(tmp_path, "def (:\n")
-    findings, _ = run(
-        [path],
-        active=tuple(checker.default_rules()),
-        fixing=frozenset(),
-    )
+    findings, _ = run([path], active=tuple(checker.default_rules()), fixing=frozenset())
     assert findings == ()
 
 
@@ -1373,9 +1336,7 @@ def test_a_local_staticmethod_call_binding_becomes_a_forwarding_classmethod(
     assert StaticMethodRule().fix(refixed) is None
 
 
-def test_an_imported_staticmethod_call_binding_is_not_autofixed(
-    tmp_path: Path,
-) -> None:
+def test_an_imported_staticmethod_call_binding_is_not_autofixed(tmp_path: Path) -> None:
     """An imported function's signature is not in the file to copy."""
     path = _write(
         tmp_path,
@@ -1796,9 +1757,7 @@ def test_syntax_error_returns_empty(tmp_path: Path) -> None:
     assert not _globals_findings(tmp_path, "def (:\n")
 
 
-def test_config_bases_setting_narrows_which_classes_are_configs(
-    tmp_path: Path,
-) -> None:
+def test_config_bases_setting_narrows_which_classes_are_configs(tmp_path: Path) -> None:
     """The base list is a field, so a project with other bases can retarget."""
     path = _write(tmp_path, _CONFIG_HEADER + "        dim: int = DEFAULT_DIM\n")
     unit = checker.read_unit(path)
@@ -2020,9 +1979,7 @@ def test_a_literal_beyond_the_int_conversion_limit_is_grouped(tmp_path: Path) ->
     assert path.read_text().replace("_", "") == "value = " + "1" * 4301 + "\n"
 
 
-def test_a_file_that_is_not_utf8_is_reported_not_silently_clean(
-    tmp_path: Path,
-) -> None:
+def test_a_file_that_is_not_utf8_is_reported_not_silently_clean(tmp_path: Path) -> None:
     """A file that cannot be decoded was reported CLEAN, which is a lie.
 
     ``_tokenize`` returned ``()`` on the decode error, so the fixer found no
@@ -2050,10 +2007,7 @@ def test_a_file_that_is_not_utf8_is_reported_not_silently_clean(
         # failure. Asserting only on the exit code would let argparse's
         # "unrecognized arguments" stand in for it, and the test would pass
         # unchanged the day the flag is renamed out of existence.
-        (
-            ("--set", "digits.min-digits=null"),
-            "cannot read 'null' as int",
-        ),
+        (("--set", "digits.min-digits=null"), "cannot read 'null' as int"),
         (("--set", "digits.min-digits=[]"), "cannot read '[]' as int"),
         (("--set", "digits.min-digits=abc"), "cannot read 'abc' as int"),
         # A key naming no field must say so, and name the fields that exist.
@@ -2184,14 +2138,7 @@ def test_a_setting_flag_sets_the_rule_field(
     monkeypatch.setattr(
         sys,
         "argv",
-        [
-            "checker.py",
-            "--select",
-            "digits",
-            "--set",
-            "digits.min-digits=4",
-            str(path),
-        ],
+        ["checker.py", "--select", "digits", "--set", "digits.min-digits=4", str(path)],
     )
 
     assert checker.main() == 1
@@ -2227,11 +2174,7 @@ def test_a_nonexistent_path_is_not_stolen_as_a_setting(
 ) -> None:
     """A path that does not exist is still a PATH, not a settings string."""
     missing = tmp_path / "nonexistent.py"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["checker.py", "--select", "digits", str(missing)],
-    )
+    monkeypatch.setattr(sys, "argv", ["checker.py", "--select", "digits", str(missing)])
 
     assert checker.main() == 1
     assert "nonexistent.py" in capsys.readouterr().out
@@ -2806,10 +2749,7 @@ def test_a_file_level_ignore_without_a_reason_is_a_finding(tmp_path: Path) -> No
 
 def test_a_superfluous_file_level_ignore_is_a_finding(tmp_path: Path) -> None:
     """A listed rule that would report nothing has rotted; say so."""
-    path = _write(
-        tmp_path,
-        "# house-ignore[tmp-literal] -- Nothing here.\nx = 1\n",
-    )
+    path = _write(tmp_path, "# house-ignore[tmp-literal] -- Nothing here.\nx = 1\n")
     rule = next(r for r in checker.default_rules() if r.name == "tmp-literal")
     findings, _ = run([path], active=(rule,), fixing=frozenset())
     assert [f.line for f in findings] == [1]
@@ -2846,9 +2786,7 @@ def test_an_inline_ignore_for_an_inactive_rule_is_not_superfluous(
     assert not findings
 
 
-def test_an_own_line_marker_is_file_scoped_not_statement_scoped(
-    tmp_path: Path,
-) -> None:
+def test_an_own_line_marker_is_file_scoped_not_statement_scoped(tmp_path: Path) -> None:
     """Position decides scope, as ruff's ``noqa`` vs ``ruff: noqa`` does.
 
     An own-line marker above one statement covers the whole file, including a
@@ -2955,9 +2893,7 @@ def test_annotation_import_walks_all_annotation_shapes(tmp_path: Path) -> None:
         'def f(x: Thing = 1, y=cast("Thing", 2), z=cast("Thing", value=2)) -> Thing:\n'
         "    return x\n",
     )
-    findings = rules.AnnotationImportRule(
-        costs_ms={"pkg": 100},
-    ).check(unit)
+    findings = rules.AnnotationImportRule(costs_ms={"pkg": 100}).check(unit)
     assert len(findings) == 1
     assert findings[0].line == 3
     assert "pkg.Thing" in findings[0].message
@@ -3051,10 +2987,7 @@ def test_import_rules_fix_an_alias_and_a_dotted_import_in_one_pass(
     )
     findings, written = run(
         [path],
-        active=(
-            rules.ImportAliasRule(first_party=("pkg",)),
-            rules.DottedImportRule(),
-        ),
+        active=(rules.ImportAliasRule(first_party=("pkg",)), rules.DottedImportRule()),
         fixing=frozenset({"import-alias", "dotted-import"}),
     )
     assert findings == ()
@@ -3138,19 +3071,11 @@ def test_dispatch_skips_unknown_suffix_and_reports_missing_path(tmp_path: Path) 
     """Unknown suffixes skip silently; missing selected files report a finding."""
     unknown = _write(tmp_path, "BAD\n", name="notes.txt")
     assert checker.read_unit(unknown) is None
-    findings, written = run(
-        [unknown],
-        active=(_Counting(),),
-        fixing=frozenset(),
-    )
+    findings, written = run([unknown], active=(_Counting(),), fixing=frozenset())
     assert findings == ()
     assert written == ()
     missing = tmp_path / "gone.py"
-    findings, written = run(
-        [missing],
-        active=(_Counting(),),
-        fixing=frozenset(),
-    )
+    findings, written = run([missing], active=(_Counting(),), fixing=frozenset())
     assert written == ()
     assert len(findings) == 1
     assert "cannot read" in findings[0].message
@@ -3159,12 +3084,7 @@ def test_dispatch_skips_unknown_suffix_and_reports_missing_path(tmp_path: Path) 
 def test_select_unknown_rule_names_are_usage_errors() -> None:
     """Selectors name the invalid rule and the known registry."""
     with pytest.raises(ValueError, match="unknown rule"):
-        checker.select_rules(
-            (DigitsRule(),),
-            select="missing",
-            fix="",
-            settings=[],
-        )
+        checker.select_rules((DigitsRule(),), select="missing", fix="", settings=[])
 
 
 def test_settings_and_helper_views_report_invalid_inputs() -> None:
@@ -3307,11 +3227,7 @@ def test_cli_fix_handles_invalid_and_implicit_main_returns(tmp_path: Path) -> No
     rule = rules.CliShapeRule()
     invalid = _rule_unit(tmp_path, "def (:\n", name="invalid.py")
     assert rule.fix(invalid) is None
-    unit = _rule_unit(
-        tmp_path,
-        "def main() -> int:\n    value = 1\n",
-        name="main.py",
-    )
+    unit = _rule_unit(tmp_path, "def main() -> int:\n    value = 1\n", name="main.py")
     fixed = rule.fix(unit)
     assert fixed is not None
     assert "return 0" in fixed
@@ -3410,10 +3326,7 @@ def test_final_inline_reports_a_binding_under_code_not_a_comment(
     tmp_path: Path,
 ) -> None:
     """The line above is code, so no comment block documents the binding."""
-    unit = _rule_unit(
-        tmp_path,
-        "from typing import Final\n_A: Final = 1\nprint(_A)\n",
-    )
+    unit = _rule_unit(tmp_path, "from typing import Final\n_A: Final = 1\nprint(_A)\n")
     findings = rules.FinalInlineRule().check(unit)
     assert [(f.line, f.rule) for f in findings] == [(2, "final-inline")]
     assert "'_A' is a Final literal read at one site" in findings[0].message
@@ -3438,10 +3351,7 @@ def test_dataclass_imported_under_try_is_still_the_decorator(tmp_path: Path) -> 
 
 def test_config_globals_string_final_and_computed_callee(tmp_path: Path) -> None:
     """A quoted ``Final`` is not ``Final``; a computed callee is not a literal."""
-    findings = _globals_findings(
-        tmp_path,
-        'X = handlers["k"](1)\nY: "Final" = 1\n',
-    )
+    findings = _globals_findings(tmp_path, 'X = handlers["k"](1)\nY: "Final" = 1\n')
     assert [(f.line, f.rule) for f in findings] == [(2, "globals")]
     assert "module-level tunable value 'Y'" in findings[0].message
 
@@ -3470,9 +3380,7 @@ def test_a_staticmethod_binding_the_forwarder_cannot_copy_is_left(
     assert rule.fix(unit) is None
 
 
-def test_staticmethod_fix_finds_a_paren_on_a_continuation_line(
-    tmp_path: Path,
-) -> None:
+def test_staticmethod_fix_finds_a_paren_on_a_continuation_line(tmp_path: Path) -> None:
     """A backslash-continued ``def`` header puts ``(`` on the next line."""
     unit = _rule_unit(
         tmp_path,
@@ -3549,9 +3457,7 @@ def test_cli_fix_of_a_vanished_file_still_returns_the_rewrite(tmp_path: Path) ->
     assert not path.exists()
 
 
-def test_cli_fix_skips_other_keywords_and_a_wrapped_description(
-    tmp_path: Path,
-) -> None:
+def test_cli_fix_skips_other_keywords_and_a_wrapped_description(tmp_path: Path) -> None:
     """``prog=`` is not a description, and a wrapped value is not spliced."""
     unit = _rule_unit(
         tmp_path,
@@ -3682,9 +3588,7 @@ def test_import_hoist_honours_an_optional_import_under_a_module_if(
     assert [f.line for f in findings] == expected
 
 
-def test_import_hoist_places_the_import_after_existing_imports(
-    tmp_path: Path,
-) -> None:
+def test_import_hoist_places_the_import_after_existing_imports(tmp_path: Path) -> None:
     unit = _rule_unit(
         tmp_path,
         "import sys\n\n\ndef f():\n    import os\n    return os, sys\n",
@@ -3724,10 +3628,7 @@ def test_a_line_one_finding_is_covered_by_a_marker_anywhere(tmp_path: Path) -> N
 
 
 def test_a_file_level_ignore_silences_every_finding_of_its_rule(tmp_path: Path) -> None:
-    path = _write(
-        tmp_path,
-        "# house-ignore[counting] -- Whole file.\nBAD\nBAD\n",
-    )
+    path = _write(tmp_path, "# house-ignore[counting] -- Whole file.\nBAD\nBAD\n")
 
     findings, _ = run([path], active=(_Counting(), _Trim()), fixing=frozenset())
 
@@ -3941,12 +3842,7 @@ def test_the_pool_starts_at_twenty_paths_and_splits_one_worker_per_ten(
             pools.append((max_workers, isinstance(mp_context, ForkContext)))
 
         @override
-        def shutdown(
-            self,
-            wait: bool = True,
-            *,
-            cancel_futures: bool = False,
-        ) -> None:
+        def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
             del wait, cancel_futures
 
         @override
@@ -4000,11 +3896,7 @@ def test_help_wraps_the_rule_list_at_79_columns_without_splitting_names(
 def test_a_later_check_reports_against_the_fixed_file(tmp_path: Path) -> None:
     path = _write(tmp_path, "BAD\nz\n")
 
-    findings, _ = run(
-        [path],
-        active=(_Trim(), _Counting()),
-        fixing=frozenset({"trim"}),
-    )
+    findings, _ = run([path], active=(_Trim(), _Counting()), fixing=frozenset({"trim"}))
 
     assert [(f.path, f.line) for f in findings] == [(path, 1)]
 

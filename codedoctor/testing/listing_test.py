@@ -374,9 +374,7 @@ def test_each_tier_receives_exactly_its_tests(
     monkeypatch.delenv("PYTEST_COLLECT_SELECTED", raising=False)
     monkeypatch.setenv("PYTEST_COLLECT_SELECTED_DIR", str(out))
 
-    listing.pytest_collection_finish(
-        _Session(items),
-    )
+    listing.pytest_collection_finish(_Session(items))
 
     def tier(name: str) -> list[str]:
         return (out / f"{name}.txt").read_bytes().decode("utf-8").splitlines()
@@ -384,10 +382,7 @@ def test_each_tier_receives_exactly_its_tests(
     assert tier("pytest-global") == ["t.py::plain"]
     assert tier("pytest-slow-global") == ["t.py::slow", "t.py::smoke_slow"]
     assert tier("pytest-ci-smoke-global") == ["t.py::smoke", "t.py::smoke_slow"]
-    assert tier("pytest-integration-global") == [
-        "t.py::integ",
-        "t.py::slow_integ",
-    ]
+    assert tier("pytest-integration-global") == ["t.py::integ", "t.py::slow_integ"]
     assert (out / "selected-counts.json").read_bytes().decode("utf-8") == (
         '{"pytest-global": 1, "pytest-slow-global": 2, '
         '"pytest-ci-smoke-global": 2, "pytest-integration-global": 2}\n'
@@ -420,9 +415,7 @@ def test_no_variable_writes_nothing_in_process(
     monkeypatch.delenv("PYTEST_COLLECT_TIERS", raising=False)
     monkeypatch.chdir(tmp_path)
 
-    listing.pytest_collection_finish(
-        _Session([_Item("a::b")]),
-    )
+    listing.pytest_collection_finish(_Session([_Item("a::b")]))
 
     assert list(tmp_path.iterdir()) == []
 
@@ -596,10 +589,7 @@ def test_no_listing_keeps_every_test_of_a_split_file(tmp_path: Path) -> None:
 
 
 def _ignored(path: Path, *, config: _Config) -> bool | None:
-    return listing.pytest_ignore_collect(
-        collection_path=path,
-        config=config,
-    )
+    return listing.pytest_ignore_collect(collection_path=path, config=config)
 
 
 class _Parser:

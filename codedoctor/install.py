@@ -539,10 +539,9 @@ def _append_repos(text: str, *, repos: list[dict[str, object]]) -> str:
             assert isinstance(value, SequenceNode)
             return _append_repo(text, node=value, repos=repos)
     if tree.flow_style:
-        fragment = yaml.safe_dump(
-            {"repos": repos},
-            default_flow_style=True,
-        ).strip()[1:-1]
+        fragment = yaml.safe_dump({"repos": repos}, default_flow_style=True).strip()[
+            1:-1
+        ]
         at = (
             position(tree.value[-1][1], end=True).index
             if tree.value
@@ -565,16 +564,10 @@ def _append_repo(
             if node.value
             else position(node).index + 1
         )
-        fragment = yaml.safe_dump(
-            repos,
-            default_flow_style=True,
-        ).strip()[1:-1]
+        fragment = yaml.safe_dump(repos, default_flow_style=True).strip()[1:-1]
         return text[:at] + (", " if node.value else "") + fragment + text[at:]
     at = position(node, end=True).index
-    fragment = textwrap.indent(
-        yaml.safe_dump(repos),
-        " " * position(node).column,
-    )
+    fragment = textwrap.indent(yaml.safe_dump(repos), " " * position(node).column)
     return text[:at].rstrip() + "\n" + fragment + text[at:]
 
 

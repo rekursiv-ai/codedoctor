@@ -179,11 +179,7 @@ def overrides(document: TOMLDocument) -> tuple[str, ...]:
 
 
 @overload
-def table(
-    parent: TOMLDocument | TomlTable,
-    *,
-    key: str,
-) -> TomlTable: ...
+def table(parent: TOMLDocument | TomlTable, *, key: str) -> TomlTable: ...
 
 
 @overload

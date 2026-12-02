@@ -258,11 +258,7 @@ def test_ast_rules_recognize_equivalent_python_spellings(
             "value = a if (not x) else b\n",
             "value = b if x else a\n",
         ),
-        (
-            LoggingFstringRule(),
-            'logger.info(F"{x}")\n',
-            'logger.info("%s", x)\n',
-        ),
+        (LoggingFstringRule(), 'logger.info(F"{x}")\n', 'logger.info("%s", x)\n'),
         (
             AssertRule(),
             "assert(x)\n",
@@ -350,9 +346,7 @@ def test_standard_footer_is_clean_and_non_test_is_skipped(tmp_path: Path) -> Non
     assert not _findings(tmp_path, PytestFooterRule(), "x = 1\n", name="a.py")
 
 
-def test_footer_runner_is_configurable_for_an_exported_package(
-    tmp_path: Path,
-) -> None:
+def test_footer_runner_is_configurable_for_an_exported_package(tmp_path: Path) -> None:
     # An exported package keeps its runner under its own root, not ``loop``.
     rule = PytestFooterRule(runner="pkg.lib.testing.runner")
     exported = (
@@ -464,9 +458,7 @@ def test_xdg_finding_names_the_configured_helper(tmp_path: Path) -> None:
         tmp_path,
         XdgLiteralRule(helper="pkg.dirs"),
         "x = Path.home()\n",
-    ) == [
-        (1, "Path.home(); go through pkg.dirs"),
-    ]
+    ) == [(1, "Path.home(); go through pkg.dirs")]
 
 
 def test_userdirs_helper_is_clean(tmp_path: Path) -> None:
@@ -777,10 +769,7 @@ def test_tmp_literal_is_reported(tmp_path: Path) -> None:
     message = f"literal {_TMP} path; use tempfile (STYLE.md Executables)"
     assert [
         (f.line, f.message) for f in _findings(tmp_path, TmpLiteralRule(), body)
-    ] == [
-        (1, message),
-        (2, message),
-    ]
+    ] == [(1, message), (2, message)]
 
 
 def test_tempfile_use_is_clean(tmp_path: Path) -> None:
@@ -1341,9 +1330,7 @@ def test_dotted_import_fix_rewrites_package_and_submodule_once(tmp_path: Path) -
     )
 
 
-def test_dotted_import_fix_frees_a_leaf_another_rewrite_unbinds(
-    tmp_path: Path,
-) -> None:
+def test_dotted_import_fix_frees_a_leaf_another_rewrite_unbinds(tmp_path: Path) -> None:
     """``c`` is taken until ``import c.d`` becomes ``from c import d``.
 
     One pass leaves ``loop.a.b.c`` for a second; ``fix`` must reach the
@@ -1355,9 +1342,7 @@ def test_dotted_import_fix_frees_a_leaf_another_rewrite_unbinds(
     assert _fixed(tmp_path, DottedImportRule(), fixed) is None
 
 
-def test_dotted_import_fix_rewrites_only_where_the_import_binds(
-    tmp_path: Path,
-) -> None:
+def test_dotted_import_fix_rewrites_only_where_the_import_binds(tmp_path: Path) -> None:
     """``g`` reads the module's ``a``; ``f``'s local import never reaches it."""
     body = (
         "import a\n"
@@ -1421,9 +1406,7 @@ def test_dotted_import_fix_ignores_a_leaf_bound_where_no_read_reaches(
     )
 
 
-def test_dotted_import_fix_rewrites_each_function_s_own_import(
-    tmp_path: Path,
-) -> None:
+def test_dotted_import_fix_rewrites_each_function_s_own_import(tmp_path: Path) -> None:
     body = (
         "def f():\n"
         "    import a.b\n"
@@ -1875,10 +1858,7 @@ def test_dotted_import_suggests_an_alias_for_a_taken_name(tmp_path: Path) -> Non
             "import a.b\na.b = stub\nx = a.b.X\n",
             [(1, "`a.b` itself is assigned or deleted")],
         ),
-        (
-            "class C:\n    import a.b\n    x = a.b.X\n",
-            [(2, "it is in a class body")],
-        ),
+        ("class C:\n    import a.b\n    x = a.b.X\n", [(2, "it is in a class body")]),
         (
             "import loop.g.pkg\nimport loop.g.pkg.kernel\n",
             [
@@ -1903,9 +1883,7 @@ def test_dotted_import_fix_leaves_an_unread_import_beside_a_rewrite(
     body = "import loop.g.pkg\nimport loop.g.pkg.kernel\nx = loop.g.pkg.kernel.X\n"
     fixed = _fixed(tmp_path, DottedImportRule(), body)
     assert fixed == "import loop.g.pkg\nfrom loop.g.pkg import kernel\nx = kernel.X\n"
-    assert _unfixed_reasons(tmp_path, fixed) == [
-        (1, _UNREAD.format("loop.g.pkg")),
-    ]
+    assert _unfixed_reasons(tmp_path, fixed) == [(1, _UNREAD.format("loop.g.pkg"))]
 
 
 # -- import-hoist ------------------------------------------------------------
@@ -2413,9 +2391,7 @@ def test_private_needed_by_a_constant_or_class_attribute_may_precede(
     )
 
 
-def test_private_called_by_a_def_under_a_module_if_may_precede(
-    tmp_path: Path,
-) -> None:
+def test_private_called_by_a_def_under_a_module_if_may_precede(tmp_path: Path) -> None:
     """A decorator under ``if HAVE_X:`` runs at import; its callee's callees are needed."""
     assert not _findings(
         tmp_path,
@@ -2827,10 +2803,7 @@ def test_super_only_fix_deletes_several_overrides(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "signature",
-    ["self, x=2", "self, *, x=2", "self, x: int = 2"],
-)
+@pytest.mark.parametrize("signature", ["self, x=2", "self, *, x=2", "self, x: int = 2"])
 def test_an_override_that_sets_a_default_is_clean(
     tmp_path: Path,
     signature: str,
@@ -3738,10 +3711,7 @@ def test_cli_shape_reports_and_fixes_a_polyglot_noqa_without_a_reason(
         "(a) line 2 must be `# ruff: noqa: EXE003, D300, D205[, CODE...]`",
     ]
     fixed = CliShapeRule().fix(unit)
-    assert fixed == body.replace(
-        "D205\n",
-        "D205 -- Polyglot shell/Python script.\n",
-    )
+    assert fixed == body.replace("D205\n", "D205 -- Polyglot shell/Python script.\n")
 
 
 def test_cli_shape_fix_returns_after_try_that_falls_through(tmp_path: Path) -> None:
@@ -4717,9 +4687,7 @@ def test_forwarder_helper_leaves_a_name_the_test_reaches(tmp_path: Path) -> None
     assert not _findings(tmp_path, ForwarderHelperRule(), src)
 
 
-def test_forwarder_helper_leaves_a_name_another_package_imports(
-    tmp_path: Path,
-) -> None:
+def test_forwarder_helper_leaves_a_name_another_package_imports(tmp_path: Path) -> None:
     """``other_pkg/use.py`` reads ``mod_test._abs``: deleting it breaks that file."""
     (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
     (tmp_path / "pkg").mkdir()
@@ -5079,10 +5047,7 @@ def test_lazy_import_cost_findings_and_boundaries(tmp_path: Path) -> None:
     costs = rules._IMPORT_COSTS_MS
     tail = "defs reach it; bind it with `lazy_import` (STYLE.md Code Organization)"
     assert [(f.line, f.message) for f in findings] == [
-        (
-            1,
-            f"'torch.nn' costs ~{costs['torch']} ms to import and only 1 of 4 {tail}",
-        ),
+        (1, f"'torch.nn' costs ~{costs['torch']} ms to import and only 1 of 4 {tail}"),
         (2, f"'yaml' costs ~{costs['yaml']} ms to import and only 0 of 4 {tail}"),
     ]
     one_def = "import torch\ndef f():\n    return torch\n"
@@ -5100,9 +5065,7 @@ def test_lazy_import_cost_flags_a_from_import_the_same_way(tmp_path: Path) -> No
     assert [f.line for f in findings] == [1]
 
 
-def test_lazy_import_cost_leaves_a_runtime_type_check_import(
-    tmp_path: Path,
-) -> None:
+def test_lazy_import_cost_leaves_a_runtime_type_check_import(tmp_path: Path) -> None:
     body = (
         "from torch import Tensor\n\n\n"
         + _ONE_OF_FOUR_DEFS
@@ -5375,10 +5338,7 @@ def test_assert_negation_shapes(tmp_path: Path, test: str, negated: str) -> None
     assert not _findings(tmp_path, NegatedCompareRule(), fixed)
 
 
-@pytest.mark.parametrize(
-    "test",
-    ["0 <= x <= 1", "a <= b", "ok and a < b"],
-)
+@pytest.mark.parametrize("test", ["0 <= x <= 1", "a <= b", "ok and a < b"])
 def test_an_assert_whose_negation_is_a_negated_ordering_is_reported_only(
     tmp_path: Path,
     test: str,
@@ -5733,12 +5693,7 @@ def test_digits_groups_a_notebook_cell_whose_source_is_one_string(
 ) -> None:
     """Nbformat's ``multiline_string`` is a string or a list of strings."""
     notebook = json.dumps(
-        {
-            "cells": [
-                12_345,
-                {"cell_type": "code", "source": "x = 12345\ny = 1\n"},
-            ],
-        },
+        {"cells": [12_345, {"cell_type": "code", "source": "x = 12345\ny = 1\n"}]},
     )
 
     fixed = _fixed(tmp_path, DigitsRule(), notebook, name="n.ipynb")
@@ -5766,9 +5721,7 @@ def test_digits_threshold_is_the_min_digits_setting(tmp_path: Path) -> None:
 
 
 def test_digits_groups_a_notebook_code_cell(tmp_path: Path) -> None:
-    notebook = json.dumps(
-        {"cells": [{"cell_type": "code", "source": ["x = 12345\n"]}]},
-    )
+    notebook = json.dumps({"cells": [{"cell_type": "code", "source": ["x = 12345\n"]}]})
 
     fixed = _fixed(tmp_path, DigitsRule(), notebook, name="n.ipynb")
 
@@ -5887,11 +5840,7 @@ def test_tempfile_fix_handles_direct_import_with_keyword(tmp_path: Path) -> None
 
 def test_import_alias_fix_preserves_relative_and_plain_imports(tmp_path: Path) -> None:
     assert (
-        _fixed(
-            tmp_path,
-            ImportAliasRule(),
-            "from .mod import x as y\nimport json\n",
-        )
+        _fixed(tmp_path, ImportAliasRule(), "from .mod import x as y\nimport json\n")
         is None
     )
 
@@ -5961,11 +5910,7 @@ def test_private_oneliner_empty_docstring_and_section_continuation(
     tmp_path: Path,
 ) -> None:
     assert (
-        _fixed(
-            tmp_path,
-            PrivateOnelinerRule(),
-            'def _f():\n    """\n\n    """\n',
-        )
+        _fixed(tmp_path, PrivateOnelinerRule(), 'def _f():\n    """\n\n    """\n')
         == 'def _f():\n    """"""\n'
     )
     assert (
@@ -5997,11 +5942,7 @@ def test_annotation_import_skips_runtime_only_name(tmp_path: Path) -> None:
 def test_lazy_import_settings_and_suppression(tmp_path: Path) -> None:
     body = "import torch  # house-ignore[lazy-import-cost] -- Local.\n\n\ndef f():\n    torch.zeros(1)\n\ndef g():\n    return 1\n"
     assert not _findings(tmp_path, LazyImportCostRule(), body)
-    assert not _findings(
-        tmp_path,
-        LazyImportCostRule(costs_ms={"torch": 0}),
-        body,
-    )
+    assert not _findings(tmp_path, LazyImportCostRule(costs_ms={"torch": 0}), body)
 
 
 def test_cli_description_t201_and_main_module_shapes(tmp_path: Path) -> None:
@@ -6368,9 +6309,7 @@ def test_assert_fix_skips_an_assert_sharing_its_line(tmp_path: Path) -> None:
         assert _fixed(tmp_path, AssertRule(), body) is None, body
 
 
-def test_cli_shape_bare_return_rewrite_touches_only_the_return(
-    tmp_path: Path,
-) -> None:
+def test_cli_shape_bare_return_rewrite_touches_only_the_return(tmp_path: Path) -> None:
     """``return`` inside ``returned`` became ``return 0ed``."""
     body = "def main() -> int:\n    if returned: return\n    return 0\n"
     assert _fixed(tmp_path, CliShapeRule(), body) == (
@@ -6378,9 +6317,7 @@ def test_cli_shape_bare_return_rewrite_touches_only_the_return(
     )
 
 
-def test_cli_shape_moved_arguments_keep_mains_trailing_return(
-    tmp_path: Path,
-) -> None:
+def test_cli_shape_moved_arguments_keep_mains_trailing_return(tmp_path: Path) -> None:
     """``return 0`` was inserted at a pre-move line, inside ``_add_arguments``."""
     body = (
         "import argparse\n"
@@ -6510,13 +6447,7 @@ def test_cli_header_wrong_pinned_lines_are_named_and_rewritten(tmp_path: Path) -
     assert fixed == _HEAD + _PINNED + _EXEC + "\n'''\n# vim: ft=python\n"
 
 
-@pytest.mark.parametrize(
-    "prelude",
-    [
-        "# ruff: noqa: N999 -- K.\n# more\n",
-        "",
-    ],
-)
+@pytest.mark.parametrize("prelude", ["# ruff: noqa: N999 -- K.\n# more\n", ""])
 @pytest.mark.parametrize(
     "exec_line",
     [
@@ -6574,10 +6505,7 @@ def test_cli_header_without_safe_path_is_named_and_given_it(
     unsafe = exec_line.replace(" -P ", " ")
     last = 5 + unsafe.count("\n")
     tail = "\nRun python3 \"$0\" or python3 -m pkg.tool.\n'''\n# vim: ft=python\n"
-    findings, fixed = _cli(
-        tmp_path,
-        _HEAD + _PINNED + unsafe + tail,
-    )
+    findings, fixed = _cli(tmp_path, _HEAD + _PINNED + unsafe + tail)
     assert findings == [(1, f"(a) line {last} {_EXEC_MSG}")]
     assert fixed == _HEAD + _PINNED + exec_line + tail
 
@@ -6634,9 +6562,7 @@ def test_cli_t201_placement_follows_the_print_count(tmp_path: Path) -> None:
     assert _cli(
         tmp_path,
         file_level + "console.print(1)\nprint(2)\n# vim: ft=python\n",
-    )[0] == [
-        (1, "(g) file-level T201 with fewer than 2 prints; use inline noqa"),
-    ]
+    )[0] == [(1, "(g) file-level T201 with fewer than 2 prints; use inline noqa")]
     inline = _HEAD + _PINNED + _EXEC + "\n'''\nx = 1\n"
     two = "print(1)  # noqa: T201\nprint(2)  # noqa: T201\n# vim: ft=python\n"
     assert _cli(tmp_path, inline + two)[0] == [
@@ -6847,11 +6773,7 @@ def test_cli_add_arguments_without_a_parser_is_left_alone(tmp_path: Path) -> Non
         ("    for x in y:\n        return 1\n", True),
     ],
 )
-def test_falls_through_follows_each_compound_shape(
-    tail: str,
-    *,
-    falls: bool,
-) -> None:
+def test_falls_through_follows_each_compound_shape(tail: str, *, falls: bool) -> None:
     tree = ast.parse("def main() -> int:\n" + tail)
     main = tree.body[0]
     assert isinstance(main, ast.FunctionDef)
@@ -7158,10 +7080,7 @@ def test_falls_through_threads_noreturn_into_every_branch() -> None:
     for body in bodies:
         main = ast.parse("def main() -> int:\n" + body).body[0]
         assert isinstance(main, ast.FunctionDef)
-        assert not rules._falls_through(
-            main.body,
-            noreturn=frozenset({"bail"}),
-        )
+        assert not rules._falls_through(main.body, noreturn=frozenset({"bail"}))
 
 
 def test_falls_through_matches_exit_on_the_last_attribute() -> None:
@@ -8155,9 +8074,7 @@ def test_is_type_test(test: str, *, expected: bool) -> None:
     assert rules._is_type_test(node) is expected
 
 
-def _dataclass_class(
-    source: str,
-) -> tuple[ast.ClassDef, rules._DataclassBindings]:
+def _dataclass_class(source: str) -> tuple[ast.ClassDef, rules._DataclassBindings]:
     """Parse ``source`` and return its last class with its dataclass bindings."""
     tree = ast.parse(source)
     node = tree.body[-1]
@@ -8208,9 +8125,7 @@ def test_dataclass_bindings_collect_each_spelling() -> None:
         "from dataclasses import dataclass as dc, field\nimport dataclasses, os\n"
         "import dataclasses as d2\nif x:\n    from dataclasses import dataclass\n",
     )
-    assert rules._dataclass_bindings(
-        tree,
-    ) == rules._DataclassBindings(
+    assert rules._dataclass_bindings(tree) == rules._DataclassBindings(
         direct=frozenset({"dc", "dataclass"}),
         modules=frozenset({"dataclasses", "d2"}),
     )
@@ -8486,16 +8401,7 @@ def test_bound_names_cover_every_binding_kind(tmp_path: Path) -> None:
     )
     unit = checker.read_unit(path)
     assert isinstance(unit, Unit)
-    assert rules._bound_names(unit) == {
-        "a",
-        "e",
-        "K",
-        "f",
-        "g",
-        "p",
-        "q",
-        "r",
-    }
+    assert rules._bound_names(unit) == {"a", "e", "K", "f", "g", "p", "q", "r"}
 
 
 @pytest.mark.parametrize(
@@ -8515,9 +8421,7 @@ def test_longest_import_prefers_the_longest_prefix(
     assert rules._longest_import(chain, dotted=dotted) == longest
 
 
-def test_import_alias_fix_splits_each_statement_at_its_indent(
-    tmp_path: Path,
-) -> None:
+def test_import_alias_fix_splits_each_statement_at_its_indent(tmp_path: Path) -> None:
     source = "def f():\n    from loop.a import b as c, d\n    return c, d\n"
     assert _fixed(tmp_path, ImportAliasRule(), source) == (
         "def f():\n    from loop.a import b\n    from loop.a import d\n"
@@ -8986,9 +8890,7 @@ def test_single_use_helper_skips_each_ineligible_signature_and_body(
     )
     path = tmp_path / "mod.py"
     path.write_text(source, encoding="utf-8")
-    helpers = rules._single_use_helpers(
-        Unit(path=path, source=source, kind="python"),
-    )
+    helpers = rules._single_use_helpers(Unit(path=path, source=source, kind="python"))
     assert [helper.node.name for helper in helpers] == ["_after"]
 
 
@@ -9019,11 +8921,7 @@ def test_single_call_ignores_other_names_before_requested_name() -> None:
 
 
 def test_single_use_helper_without_a_definition_is_clean() -> None:
-    unit = Unit(
-        path=Path("mod.py"),
-        source="value = 2\n",
-        kind="python",
-    )
+    unit = Unit(path=Path("mod.py"), source="value = 2\n", kind="python")
     assert rules._single_use_helpers(unit) == []
 
 
@@ -9044,9 +8942,7 @@ def test_single_use_helper_fix_preserves_trailing_spaces(tmp_path: Path) -> None
     path = tmp_path / "mod.py"
     path.write_text(source, encoding="utf-8")
     assert (
-        rules.SingleUseHelperRule().fix(
-            Unit(path=path, source=source, kind="python"),
-        )
+        rules.SingleUseHelperRule().fix(Unit(path=path, source=source, kind="python"))
         == "def f():\n    return 1\n\n\n# tail   \n"
     )
 
@@ -9056,9 +8952,7 @@ def test_single_use_helper_fix_preserves_trailing_marker(tmp_path: Path) -> None
     path = tmp_path / "mod.py"
     path.write_text(source, encoding="utf-8")
     assert (
-        rules.SingleUseHelperRule().fix(
-            Unit(path=path, source=source, kind="python"),
-        )
+        rules.SingleUseHelperRule().fix(Unit(path=path, source=source, kind="python"))
         == "def f():\n    return 1\n\n\n# X\n"
     )
 
@@ -9068,9 +8962,7 @@ def test_single_use_helper_fix_allows_abutting_edits(tmp_path: Path) -> None:
     path = tmp_path / "mod.py"
     path.write_text(source, encoding="utf-8")
     assert (
-        rules.SingleUseHelperRule().fix(
-            Unit(path=path, source=source, kind="python"),
-        )
+        rules.SingleUseHelperRule().fix(Unit(path=path, source=source, kind="python"))
         == "2\nprint(1)\n"
     )
 
@@ -9101,11 +8993,7 @@ def test_single_use_helper_fix_continues_after_overlapping_edits(
 
 def test_private_docstring_splits_at_the_first_sentence() -> None:
     text = "First sentence is deliberately long. Second sentence. Third sentence."
-    assert rules._split_private_docstring(
-        text,
-        summary_width=20,
-        comment_width=88,
-    ) == (
+    assert rules._split_private_docstring(text, summary_width=20, comment_width=88) == (
         "First sentence is deliberately long",
         ["Second sentence. Third sentence."],
     )
@@ -9122,36 +9010,23 @@ def test_private_docstring_skips_sections_and_keeps_following_prose() -> None:
         "\n"
         "  Indented prose survives after rationale.\n"
     )
-    assert rules._split_private_docstring(
-        text,
-        summary_width=88,
-        comment_width=88,
-    ) == (
+    assert rules._split_private_docstring(text, summary_width=88, comment_width=88) == (
         "Summary.",
-        [
-            "Rationale survives.",
-            "",
-            "Indented prose survives after rationale.",
-        ],
+        ["Rationale survives.", "", "Indented prose survives after rationale."],
     )
 
 
 def test_private_docstring_section_detection_uses_the_whole_head_line() -> None:
     text = "Summary.\n\nArgs: explanatory prose\n\nRationale survives."
-    assert rules._split_private_docstring(
-        text,
-        summary_width=88,
-        comment_width=88,
-    ) == ("Summary.", ["Args: explanatory prose", "", "Rationale survives."])
+    assert rules._split_private_docstring(text, summary_width=88, comment_width=88) == (
+        "Summary.",
+        ["Args: explanatory prose", "", "Rationale survives."],
+    )
 
 
 def test_private_docstring_section_detection_uses_the_first_line() -> None:
     text = "Summary.\n\nOpening prose\nArgs:\n  x: ignored\n\nRationale survives."
-    assert rules._split_private_docstring(
-        text,
-        summary_width=88,
-        comment_width=88,
-    ) == (
+    assert rules._split_private_docstring(text, summary_width=88, comment_width=88) == (
         "Summary.",
         ["Opening prose Args: x: ignored", "", "Rationale survives."],
     )
@@ -9171,20 +9046,18 @@ def test_private_oneliner_wraps_summary_at_its_actual_column(tmp_path: Path) -> 
 
 def test_private_docstring_keeps_indented_prose_before_a_later_section() -> None:
     text = "Summary.\n\n    Rationale.\n\nLater prose."
-    assert rules._split_private_docstring(
-        text,
-        summary_width=88,
-        comment_width=88,
-    ) == ("Summary.", ["Rationale.", "", "Later prose."])
+    assert rules._split_private_docstring(text, summary_width=88, comment_width=88) == (
+        "Summary.",
+        ["Rationale.", "", "Later prose."],
+    )
 
 
 def test_private_docstring_section_detection_ignores_later_lines() -> None:
     text = "Summary.\n\nArgs:\n  x: ignored\n  y: ignored\n\nRationale."
-    assert rules._split_private_docstring(
-        text,
-        summary_width=88,
-        comment_width=88,
-    ) == ("Summary.", ["Rationale."])
+    assert rules._split_private_docstring(text, summary_width=88, comment_width=88) == (
+        "Summary.",
+        ["Rationale."],
+    )
 
 
 def test_private_oneliner_comment_width_boundaries(tmp_path: Path) -> None:
@@ -9771,11 +9644,7 @@ def test_lazy_import_cost_needs_two_defs(tmp_path: Path) -> None:
             "x = 1  # plate is here\n",
             "x = 1  # Plate is here.\n",
         ),
-        (
-            CommentSentenceRule(),
-            "# starts X\n",
-            "# Starts X.\n",
-        ),
+        (CommentSentenceRule(), "# starts X\n", "# Starts X.\n"),
         (
             CommentSentenceRule(),
             "plate = 1  # plate is here\n",
@@ -10054,9 +9923,7 @@ def _unit(tmp_path: Path, source: str, *, name: str = "mod.py") -> Unit:
 
 
 def test_sections_scans_past_non_section_lines() -> None:
-    assert list(_sections("noise\nArgs:\n  x: value\n")) == [
-        ("Args", ["x: value"]),
-    ]
+    assert list(_sections("noise\nArgs:\n  x: value\n")) == [("Args", ["x: value"])]
 
 
 def test_sections_does_not_skip_a_section_after_a_noise_line() -> None:
@@ -10097,20 +9964,14 @@ def test_sections_includes_a_section_on_the_first_line() -> None:
 def test_attr_doc_form_ignores_an_attributes_comment_without_a_class_doc(
     tmp_path: Path,
 ) -> None:
-    unit = _unit(
-        tmp_path,
-        '# Attributes:\nclass C:\n    value = 1\n    """Value."""\n',
-    )
+    unit = _unit(tmp_path, '# Attributes:\nclass C:\n    value = 1\n    """Value."""\n')
     assert AttrDocFormRule().check(unit) == ()
 
 
 def test_attr_doc_form_uses_empty_docstring_for_missing_class_doc(
     tmp_path: Path,
 ) -> None:
-    unit = _unit(
-        tmp_path,
-        '# Attributes:\nclass C:\n    value = 1\n    """Value."""\n',
-    )
+    unit = _unit(tmp_path, '# Attributes:\nclass C:\n    value = 1\n    """Value."""\n')
     assert AttrDocFormRule().check(unit) == ()
 
 
@@ -10130,11 +9991,7 @@ def test_init_facade_reports_a_later_docstring_as_a_statement(tmp_path: Path) ->
 
 
 def test_init_facade_allows_name_targets_and_version_assignment(tmp_path: Path) -> None:
-    unit = _unit(
-        tmp_path,
-        '__version__ = "1"\n__all__ = []\n',
-        name="__init__.py",
-    )
+    unit = _unit(tmp_path, '__version__ = "1"\n__all__ = []\n', name="__init__.py")
     assert InitFacadeRule().check(unit) == ()
 
 
@@ -10521,9 +10378,7 @@ def test_staticmethod_forwarder_keeps_only_a_string_docstring(tmp_path: Path) ->
     )
 
 
-def test_staticmethod_fix_keeps_unrewritable_binding_unchanged(
-    tmp_path: Path,
-) -> None:
+def test_staticmethod_fix_keeps_unrewritable_binding_unchanged(tmp_path: Path) -> None:
     source = """\
 class Example:
     value = staticmethod(external)
@@ -10553,9 +10408,7 @@ def test_home_lookup_spellings_are_reported_exactly(
         tmp_path,
         XdgLiteralRule(helper="codedoctor.lib.userdirs"),
         f"value = {lookup}\n",
-    ) == [
-        (1, expected),
-    ]
+    ) == [(1, expected)]
 
 
 def test_async_function_docstring_is_exempt_but_later_expression_is_not(
@@ -10630,11 +10483,7 @@ def test_underscore_fix_strips_all_leading_underscores_consistently(
     tmp_path: Path,
 ) -> None:
     assert (
-        _fixed(
-            tmp_path,
-            UnderscoreParamRule(),
-            "def f(__x, _y, _Xz):\n    return 1\n",
-        )
+        _fixed(tmp_path, UnderscoreParamRule(), "def f(__x, _y, _Xz):\n    return 1\n")
         == "def f(x, y, Xz):\n    del x, y, Xz\n    return 1\n"
     )
 
@@ -10719,11 +10568,7 @@ def test_wrong_parser_descriptions_continue_past_nonparser_call() -> None:
         kind="python",
     )
     assert [
-        call.lineno
-        for call, _ in rules._wrong_descriptions(
-            unit,
-            polyglot=False,
-        )
+        call.lineno for call, _ in rules._wrong_descriptions(unit, polyglot=False)
     ] == [2]
 
 
@@ -10763,11 +10608,7 @@ def test_config_globals_checks_assignment_after_module_docstring(
     tmp_path: Path,
 ) -> None:
     assert (
-        _messages(
-            tmp_path,
-            ConfigGlobalsRule(),
-            '"""Module doc."""\nVALUE = 3\n',
-        )[0][0]
+        _messages(tmp_path, ConfigGlobalsRule(), '"""Module doc."""\nVALUE = 3\n')[0][0]
         == 2
     )
 
@@ -10784,9 +10625,7 @@ def test_cwd_final_fix_requires_the_exact_path_import(tmp_path: Path) -> None:
     assert CwdFinalRule().fix(unit) is None
 
 
-def test_final_inline_reports_single_use_without_sibling_test(
-    tmp_path: Path,
-) -> None:
+def test_final_inline_reports_single_use_without_sibling_test(tmp_path: Path) -> None:
     assert _messages(
         tmp_path,
         FinalInlineRule(),
@@ -10802,9 +10641,7 @@ def test_final_inline_reports_single_use_without_sibling_test(
     ]
 
 
-def test_final_inline_does_not_match_a_sibling_name_substring(
-    tmp_path: Path,
-) -> None:
+def test_final_inline_does_not_match_a_sibling_name_substring(tmp_path: Path) -> None:
     (tmp_path / "mod_test.py").write_text("XXXX\n", encoding="utf-8")
     assert _messages(
         tmp_path,
@@ -10840,14 +10677,10 @@ def test_mkdir_mode_prefilter_sees_atomic_write_calls(tmp_path: Path) -> None:
         tmp_path,
         MkdirModeRule(),
         'atomic_write_bytes(config_dir() / "rekursiv-ai" / "secret", b"x")\n',
-    ) == [
-        (1, "atomic_write_bytes under a userdirs path without file_mode=0o600"),
-    ]
+    ) == [(1, "atomic_write_bytes under a userdirs path without file_mode=0o600")]
 
 
-def test_module_side_effects_checks_the_first_string_expression(
-    tmp_path: Path,
-) -> None:
+def test_module_side_effects_checks_the_first_string_expression(tmp_path: Path) -> None:
     assert _messages(
         tmp_path,
         ModuleSideEffectsRule(),
@@ -11008,9 +10841,7 @@ def test_module_side_effects_judges_compound_values_by_their_parts(
     assert (findings == []) is declarative
 
 
-def test_staticmethod_fix_finds_the_paren_below_a_continued_def(
-    tmp_path: Path,
-) -> None:
+def test_staticmethod_fix_finds_the_paren_below_a_continued_def(tmp_path: Path) -> None:
     source = "class A:\n    @staticmethod\n    def f \\\n(*args):\n        return 1\n"
 
     assert StaticMethodRule().fix(_unit(tmp_path, source)) == (
@@ -11399,9 +11230,7 @@ def test_sectioned_defs_skips_a_def_without_a_docstring(tmp_path: Path) -> None:
         tmp_path,
         'def f():\n    pass\n\n\ndef g():\n    """Doc.\n\n    Args:\n      x: y.\n    """\n',
     )
-    assert [(n.name, s) for n, s in rules._sectioned_defs(unit, 0)] == [
-        ("g", {"Args"}),
-    ]
+    assert [(n.name, s) for n, s in rules._sectioned_defs(unit, 0)] == [("g", {"Args"})]
 
 
 def test_segment_falls_back_to_the_unparsed_node_when_its_span_is_empty() -> None:
@@ -11492,9 +11321,7 @@ def test_forwarder_helper_inlines_adjacent_defs_in_one_pass(tmp_path: Path) -> N
     )
 
 
-def test_forwarder_helper_keeps_going_past_a_deferred_forwarder(
-    tmp_path: Path,
-) -> None:
+def test_forwarder_helper_keeps_going_past_a_deferred_forwarder(tmp_path: Path) -> None:
     source = (
         "def run(a):\n    return _outer(a) + _third(a)\n\n\n"
         "def _inner(x):\n    return abs(x)\n\n\n"

@@ -186,14 +186,7 @@ def test_deferred_labels_are_unknown(label: str) -> None:
         _generate(f"def f():\n    return 1  # pragma: no mutate[{label}]\n")
 
 
-@pytest.mark.parametrize(
-    "label",
-    [
-        "diagnostic-text",
-        "case-insensitive",
-        "truthiness",
-    ],
-)
+@pytest.mark.parametrize("label", ["diagnostic-text", "case-insensitive", "truthiness"])
 def test_unused_labels_are_checked_against_generated_candidates(label: str) -> None:
     with pytest.raises(ValueError, match=rf"mod.py:2: unused.*{label}"):
         _generate(f"def f():\n    return 1  # pragma: no mutate[{label}]\n")
@@ -291,10 +284,7 @@ def test_set_order_duplicates_and_prose_do_not_change_native_hashes() -> None:
 
 @pytest.mark.parametrize(
     "explanation",
-    [
-        " -- example # pragma: no mutate",
-        " -- example # pragma: no mutate[unknown]",
-    ],
+    [" -- example # pragma: no mutate", " -- example # pragma: no mutate[unknown]"],
 )
 def test_explanatory_markers_do_not_change_candidates_or_hashes(
     explanation: str,

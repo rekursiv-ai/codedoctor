@@ -364,9 +364,7 @@ def test_unsupported_identifiers_report_the_source(
 
     with pytest.raises(ValueError, match=re.escape(str(path))) as raised:
         _functions_in(path)
-    assert str(raised.value).startswith(
-        f"{path}: mutmut does not support identifier ",
-    )
+    assert str(raised.value).startswith(f"{path}: mutmut does not support identifier ")
     assert identifier in str(raised.value)
 
 
@@ -476,10 +474,7 @@ def test_source_path_spellings_select_the_same_function(
 
 
 @pytest.mark.parametrize("decorator", ["classmethod", "staticmethod"])
-def test_a_class_or_static_method_is_selected(
-    tmp_path: Path,
-    decorator: str,
-) -> None:
+def test_a_class_or_static_method_is_selected(tmp_path: Path, decorator: str) -> None:
     path = tmp_path / "mod.py"
     path.write_text(
         f"class Holder:\n    @{decorator}\n    def first(cls):\n        return 1\n",
@@ -507,10 +502,7 @@ def test_utf8_names_are_selected_with_every_source_newline(
     )
     path.write_bytes(source.replace("\n", newline).encode())
 
-    assert _functions_in(path) == (
-        "x_café",
-        "xǁHolderǁméthod",
-    )
+    assert _functions_in(path) == ("x_café", "xǁHolderǁméthod")
 
 
 def test_invalid_mutation_directives_name_the_source_file(tmp_path: Path) -> None:
@@ -559,10 +551,7 @@ def test_a_stub_with_mutable_defaults_is_not_selected(
     "annotation",
     ["language.tensor", "'tuple[language.tensor, ...]'", "language.tuple"],
 )
-def test_triton_kernel_bodies_are_not_selected(
-    tmp_path: Path,
-    annotation: str,
-) -> None:
+def test_triton_kernel_bodies_are_not_selected(tmp_path: Path, annotation: str) -> None:
     path = tmp_path / "mod.py"
     path.write_text(
         f"def _body(ptr: {annotation}, n: int):\n    return ptr + n\n\n"
@@ -685,9 +674,7 @@ class TestSample:
         """Redrawing with ``random.sample`` would replace most of the picks."""
         for seed in map(str, range(50)):
             before = set(sample(self.filters, seed=seed, size=4))
-            after = set(
-                sample((*self.filters, "z.x_new__mutmut_*"), seed=seed, size=4),
-            )
+            after = set(sample((*self.filters, "z.x_new__mutmut_*"), seed=seed, size=4))
 
             assert len(before - after) <= 1
 
@@ -870,9 +857,7 @@ def test_selectors_run_clean_tests_for_only_the_exact_function(
             "tests_by_mangled_function_name",
             {"pkg.mod.x_foo": {"test_foo"}, "pkg.mod.x_foobar": {"test_foobar"}},
         )
-        tests = cli.tests_for_mutant_names(
-            argv[argv.index("--max-children") + 2 :],
-        )
+        tests = cli.tests_for_mutant_names(argv[argv.index("--max-children") + 2 :])
 
     assert tests == {"test_foo"}
 
@@ -969,9 +954,7 @@ def test_selected_source_symlinks_are_isolated_readable_files(
     body = b"def first():\n    return 1\n"
     target.write_bytes(body)
     (package / "link.py").symlink_to(target if absolute else "mod.py")
-    (root / "pyproject.toml").write_text(
-        '[tool.mutmut]\nsource_paths = ["pkg"]\n',
-    )
+    (root / "pyproject.toml").write_text('[tool.mutmut]\nsource_paths = ["pkg"]\n')
     snapshot = tmp_path / "snapshot"
 
     copy_snapshot(
@@ -2134,10 +2117,7 @@ def test_arange_equivalence_respects_module_builtin_bindings(binding: str) -> No
     assert not _only_unobservable(after, before, context=context)
 
 
-@pytest.mark.parametrize(
-    "bounds",
-    ["*args", "0, 3, 1, np.int64", "3, dtype=None"],
-)
+@pytest.mark.parametrize("bounds", ["*args", "0, 3, 1, np.int64", "3, dtype=None"])
 def test_arange_default_removal_preserves_positional_dtype_binding(bounds: str) -> None:
     assert not _only_unobservable(
         f"np.arange({bounds}, dtype=None)",
@@ -2189,10 +2169,7 @@ def test_integer_ranges_preserve_arithmetic_limits(
     tree = ast.parse(expression)
     known = mutated._integer_expressions(tree, context="")
     assert (
-        mutated._integer_range(
-            ast.parse(expression, mode="eval").body,
-            known=known,
-        )
+        mutated._integer_range(ast.parse(expression, mode="eval").body, known=known)
         == expected
     )
 
@@ -2259,10 +2236,7 @@ def test_record_integer_annotations_do_not_prove_int64_bounds(docstring: str) ->
     cast_source = source.replace(
         "return np.arange",
         "return cast(object, np.arange",
-    ).replace(
-        "dtype=np.int64)",
-        "dtype=np.int64))",
-    )
+    ).replace("dtype=np.int64)", "dtype=np.int64))")
     context = context.replace(
         textwrap.indent(source, "    "),
         textwrap.indent(cast_source, "    "),
@@ -2471,11 +2445,7 @@ def test_main_emits_selected_filters_without_running_mutmut(
     def function_filters(*_args: object, **_kwargs: object) -> object:
         return ("pkg.mod.x_f__mutmut_*",)
 
-    monkeypatch.setattr(
-        mutated,
-        "function_filters",
-        function_filters,
-    )
+    monkeypatch.setattr(mutated, "function_filters", function_filters)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -2659,9 +2629,7 @@ def test_paired_tests_ask_the_index_for_depth_zero_nodeids(
     monkeypatch.setattr(mutated, "harvest", harvest)
 
     assert mutated._paired_tests(tmp_path, sources=("a.py",)) == ("t",)
-    assert seen == [
-        (Path(".codegraph/codegraph.db"), ["a.py"], 0, "nodeids", tmp_path),
-    ]
+    assert seen == [(Path(".codegraph/codegraph.db"), ["a.py"], 0, "nodeids", tmp_path)]
 
 
 @pytest.mark.parametrize("output", [None, ""])
@@ -2715,12 +2683,7 @@ def test_filters_skip_vendored_trees(tmp_path: Path, vendored: str) -> None:
     (root / "pkg" / vendored / "lib.py").write_text(_TWO_FUNCTIONS)
 
     assert (
-        function_filters(
-            root,
-            files=[f"pkg/{vendored}/lib.py"],
-            sources=("pkg",),
-        )
-        == ()
+        function_filters(root, files=[f"pkg/{vendored}/lib.py"], sources=("pkg",)) == ()
     )
 
 
@@ -2927,11 +2890,7 @@ def test_a_new_file_that_does_not_parse_names_no_function(tmp_path: Path) -> Non
 def test_no_python_file_needs_no_diff(tmp_path: Path) -> None:
     """``tmp_path`` is no git checkout, so running git here would raise."""
     assert (
-        mutated.changed_functions(
-            tmp_path,
-            base="HEAD",
-            files=["README.md"],
-        )
+        mutated.changed_functions(tmp_path, base="HEAD", files=["README.md"])
         == frozenset()
     )
 
@@ -3142,9 +3101,7 @@ def test_copy_snapshot_writes_both_configurations(tmp_path: Path) -> None:
     assert mutable_sources(snapshot) == ("pkg/mod.py",)
 
 
-def test_the_snapshot_overrides_the_projects_selection_settings(
-    tmp_path: Path,
-) -> None:
+def test_the_snapshot_overrides_the_projects_selection_settings(tmp_path: Path) -> None:
     root = _repo(tmp_path / "repo", body=_TWO_FUNCTIONS)
     (root / "pkg/sub").mkdir()
     (root / "pkg/sub/deep.py").write_text(_TWO_FUNCTIONS)
@@ -3288,9 +3245,7 @@ def test_argument_defaults_and_test_file_classification() -> None:
     assert parser.get_default("emit") == "run"
 
 
-def test_the_seed_comes_from_the_environment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_seed_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """CI seeds each PR's sample; the variable is what the workflow sets."""
     monkeypatch.setenv("PRECOMMIT_MUTATION_SEED", "178")
 
@@ -3502,11 +3457,7 @@ def _unusable_snapshot(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def function_filters(*_args: object, **_kwargs: object) -> object:
         return ("pkg.mod.x_f__mutmut_*",)
 
-    monkeypatch.setattr(
-        mutated,
-        "function_filters",
-        function_filters,
-    )
+    monkeypatch.setattr(mutated, "function_filters", function_filters)
     monkeypatch.setattr(mutated, "copy_snapshot", _no_snapshot)
 
 
@@ -3529,11 +3480,7 @@ def test_an_unparsable_paired_test_fails_its_file_in_one_line(
     monkeypatch.setattr(mutated, "copy_template", copy_template)
 
     def paired_tests(*_args: object, **_kwargs: object) -> object:
-        return (
-            "gone_test.py::test_a",
-            "t_test.py::test_a",
-            "t_test.py::test_b",
-        )
+        return ("gone_test.py::test_a", "t_test.py::test_a", "t_test.py::test_b")
 
     monkeypatch.setattr(
         mutated,
@@ -3545,11 +3492,7 @@ def test_an_unparsable_paired_test_fails_its_file_in_one_line(
     def function_filters(*_args: object, **_kwargs: object) -> object:
         return ("pkg.mod.x_f__mutmut_*",)
 
-    monkeypatch.setattr(
-        mutated,
-        "function_filters",
-        function_filters,
-    )
+    monkeypatch.setattr(mutated, "function_filters", function_filters)
     snapshot_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
 
     def snapshot(*args: object, **kwargs: object) -> NoReturn:
@@ -3585,11 +3528,7 @@ def test_main_fails_when_the_template_cannot_be_copied(
     def function_filters(*_args: object, **_kwargs: object) -> object:
         return ("pkg.mod.x_f__mutmut_*",)
 
-    monkeypatch.setattr(
-        mutated,
-        "function_filters",
-        function_filters,
-    )
+    monkeypatch.setattr(mutated, "function_filters", function_filters)
 
     def fail(*_args: object, **_kwargs: object) -> NoReturn:
         raise error
@@ -3679,11 +3618,7 @@ def test_each_file_reports_as_it_finishes(
     def mutate(*_args: object, **_kwargs: object) -> object:
         return ShardReport(source="a.py", checked=4)
 
-    monkeypatch.setattr(
-        mutated,
-        "_mutate",
-        mutate,
-    )
+    monkeypatch.setattr(mutated, "_mutate", mutate)
 
     def copy_template(*_args: object, **_kwargs: object) -> object:
         return None
@@ -4006,11 +3941,7 @@ def test_mutmut_retries_segfaulted_and_unrun_mutants_once(
     def collect(*_args: object, **_kwargs: object) -> object:
         return ShardReport(source="pkg/mod.py")
 
-    monkeypatch.setattr(
-        mutated,
-        "_collect",
-        collect,
-    )
+    monkeypatch.setattr(mutated, "_collect", collect)
 
     mutated._mutate(
         tmp_path,
@@ -4035,14 +3966,8 @@ def test_mutmut_retries_segfaulted_and_unrun_mutants_once(
         "pkg.mod.x_f__mutmut_1",
         "pkg.mod.x_f__mutmut_2",
     ]
-    assert run_calls[1][1] == {
-        "cwd": snapshot,
-        "env": single,
-        "timeout_sec": 7.0,
-    }
-    assert loaded_calls == [
-        ((), {"path": snapshot / "mutants" / "pkg/mod.py"}),
-    ]
+    assert run_calls[1][1] == {"cwd": snapshot, "env": single, "timeout_sec": 7.0}
+    assert loaded_calls == [((), {"path": snapshot / "mutants" / "pkg/mod.py"})]
     assert load_calls == [((), {})]
 
 
@@ -4533,12 +4458,7 @@ def test_template_copy_uses_the_listing_and_preserves_bytes_and_links(
     assert listing_calls == [
         (
             (["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],),
-            {
-                "cwd": root,
-                "stdout": subprocess.PIPE,
-                "check": True,
-                "text": True,
-            },
+            {"cwd": root, "stdout": subprocess.PIPE, "check": True, "text": True},
         ),
     ]
     assert (template / "pkg/mod.py").read_bytes() == (root / "pkg/mod.py").read_bytes()
@@ -5139,11 +5059,7 @@ def test_parallel_shard_count_is_an_integer_below_the_file_count(
     def function_filters(*_args: object, **_kwargs: object) -> object:
         return tuple(f"pkg.m{n}.x_f__mutmut_*" for n in range(5))
 
-    monkeypatch.setattr(
-        mutated,
-        "function_filters",
-        function_filters,
-    )
+    monkeypatch.setattr(mutated, "function_filters", function_filters)
     parallels: list[object] = []
 
     def run(*_args: object, parallel: object, **_kwargs: object) -> list[ShardReport]:
