@@ -56,13 +56,7 @@ _NATIVE_CREATE_FILE = cast(
     inspect.unwrap(mutmut_main.create_mutants_for_file),
 )
 _NATIVE_SETUP_PATHS = setup_source_paths
-_LABELS = frozenset(
-    {
-        "diagnostic-text",
-        "case-insensitive",
-        "truthiness",
-    },
-)
+_LABELS = frozenset({"diagnostic-text", "case-insensitive", "truthiness"})
 
 
 def activate() -> None:
@@ -217,12 +211,7 @@ class _Policy:
             ),
         )
 
-    def check_usage(
-        self,
-        *,
-        examined: set[int],
-        matched: dict[int, set[str]],
-    ) -> None:
+    def check_usage(self, *, examined: set[int], matched: dict[int, set[str]]) -> None:
         for index, scope in enumerate(self.scopes):
             if not scope.lines.intersection(examined):
                 continue
@@ -391,11 +380,7 @@ class _SelectiveVisitor(MutationVisitor):
         return matched
 
 
-def _structural_matches(
-    original: ast.AST,
-    *,
-    mutant: ast.AST,
-) -> dict[str, set[int]]:
+def _structural_matches(original: ast.AST, *, mutant: ast.AST) -> dict[str, set[int]]:
     if _ast_key(original) == _ast_key(mutant):
         return {}
     if _falsy_literal(original) and _falsy_literal(mutant):

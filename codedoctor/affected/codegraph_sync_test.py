@@ -34,13 +34,7 @@ def isolated_executable(monkeypatch: pytest.MonkeyPatch) -> None:
 class _Tools:
     """Stand in for Git and CodeGraph; record every argv."""
 
-    def __init__(
-        self,
-        *,
-        sha: str = _NEW,
-        codegraph: int = 0,
-        diff: str = "",
-    ) -> None:
+    def __init__(self, *, sha: str = _NEW, codegraph: int = 0, diff: str = "") -> None:
         self.sha = sha
         self.codegraph = codegraph
         self.diff = diff
@@ -93,11 +87,7 @@ def _refresh(tmp_path: Path, tools: _Tools, *, fetch: bool = False) -> str:
 def _sync(tmp_path: Path, tools: _Tools) -> str:
     root = tmp_path / "root"
     root.mkdir(exist_ok=True)
-    return codegraph_sync.sync(
-        root,
-        caches=tmp_path / "caches",
-        run=tools.run,
-    )
+    return codegraph_sync.sync(root, caches=tmp_path / "caches", run=tools.run)
 
 
 def test_a_first_refresh_snapshots_indexes_and_publishes(tmp_path: Path) -> None:
@@ -333,9 +323,7 @@ def test_a_missing_backbone_indexes_the_current_worktree(tmp_path: Path) -> None
     tools = _Tools(sha="")
 
     assert _sync(tmp_path, tools) == ""
-    assert tools.calls == [
-        ["codegraph", "init", "--yes", str(tmp_path / "root")],
-    ]
+    assert tools.calls == [["codegraph", "init", "--yes", str(tmp_path / "root")]]
     assert (tmp_path / "root/.codegraph/codegraph.db").is_file()
 
 
@@ -344,9 +332,7 @@ def test_a_published_backbone_is_not_used_by_the_hook(tmp_path: Path) -> None:
     tools = _Tools(sha=_NEW)
 
     assert _sync(tmp_path, tools) == ""
-    assert tools.calls == [
-        ["codegraph", "init", "--yes", str(tmp_path / "root")],
-    ]
+    assert tools.calls == [["codegraph", "init", "--yes", str(tmp_path / "root")]]
     assert backbone.stamped(backbone.backbone_database(tmp_path / "caches")) == (
         backbone.Stamp(sha=_OLD)
     )
@@ -544,13 +530,7 @@ def test_default_type_scopes_need_sync() -> None:
 def test_each_affected_hook_needs_sync_unless_skipped(hook: str) -> None:
     environ = {
         f"PRECOMMIT_SCOPE_{name}": "sidecar"
-        for name in (
-            "TY_CHECK",
-            "PYREFLY_CHECK",
-            "BASEDPYRIGHT",
-            "PYTEST",
-            "MUTATION",
-        )
+        for name in ("TY_CHECK", "PYREFLY_CHECK", "BASEDPYRIGHT", "PYTEST", "MUTATION")
     }
     environ[f"PRECOMMIT_SCOPE_{hook.replace('-', '_').upper()}"] = "affected:2"
     assert codegraph_sync.opted_in(environ)
@@ -576,10 +556,7 @@ def _main(
     caches = tmp_path / "caches"
 
     def sync(root: Path, **kwargs: object) -> str:
-        assert kwargs == {
-            "caches": caches,
-            "run": run_argv,
-        }
+        assert kwargs == {"caches": caches, "run": run_argv}
         called.append(f"sync {root}")
         return "overlay problem"
 
@@ -728,7 +705,11 @@ def test_a_spawned_refresh_never_reads_the_hooks_stdin(tmp_path: Path) -> None:
     try:
         os.dup2(read, 0)
         child = codegraph_sync.spawn(
-            [sys.executable, "-c", "import os; print(os.readlink('/proc/self/fd/0'))"],
+            [
+                sys.executable,
+                "-c",
+                "import os; print(os.path.samestat(os.fstat(0), os.stat(os.devnull)))",
+            ],
             cwd=tmp_path,
             log=log,
         )
@@ -738,7 +719,7 @@ def test_a_spawned_refresh_never_reads_the_hooks_stdin(tmp_path: Path) -> None:
         for fd in (saved, read, write):
             os.close(fd)
 
-    assert log.read_text() == f"{os.devnull}\n"
+    assert log.read_text() == "True\n"
 
 
 @pytest.mark.cli_git

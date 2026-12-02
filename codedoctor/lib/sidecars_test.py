@@ -91,10 +91,7 @@ def test_a_longer_modules_prefixed_tests_are_not_its_splits(tmp_path: Path) -> N
 
 @pytest.mark.parametrize(
     ("changed", "split"),
-    [
-        ("mod_test.py", "mod_test_x_test.py"),
-        ("test_mod.py", "test_mod_x_test.py"),
-    ],
+    [("mod_test.py", "mod_test_x_test.py"), ("test_mod.py", "test_mod_x_test.py")],
     ids=["suffix", "prefix"],
 )
 def test_a_test_pairs_with_its_sidecars_but_never_with_splits(

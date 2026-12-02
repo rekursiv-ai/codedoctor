@@ -428,9 +428,7 @@ def test_the_help_opens_with_the_module_docstring(
         gate.main()
     assert (
         capsys.readouterr().out.split("\n\n")[1]
-        == (gate.__doc__ or "").split(
-            "\n\n",
-        )[0]
+        == (gate.__doc__ or "").split("\n\n")[0]
     )
 
 
@@ -657,10 +655,7 @@ def test_global_scope_overrides_each_hooks_setting(value: str, depth: int) -> No
     assert (
         gate.scope(
             "pytest",
-            environ={
-                "PRECOMMIT_SCOPE": value,
-                "PRECOMMIT_SCOPE_PYTEST": "invalid",
-            },
+            environ={"PRECOMMIT_SCOPE": value, "PRECOMMIT_SCOPE_PYTEST": "invalid"},
         )
         == depth
     )

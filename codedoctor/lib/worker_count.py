@@ -241,16 +241,17 @@ def _core_key(cpu: Path) -> tuple[int | None, int | None]:
     )
 
 
-# ``vm_stat`` wins wherever it is on PATH, so one memory figure drives the cap on
-# macOS and on a Linux test host that fakes it.
+# ``meminfo`` first, as ``_cores`` reads sysfs before sysctl: every Mac has
+# ``vm_stat``, so trying it first ignored a ``meminfo`` the caller passed in.
 def _available_mib(meminfo: Path) -> int | None:
     """Return memory available without paging, in MiB, or None if unknown."""
-    if shutil.which("vm_stat") is not None:
-        return _vm_stat_mib()
     if meminfo.is_file():
         for line in meminfo.read_text().splitlines():
             if line.startswith("MemAvailable:"):
                 return int(line.split()[1]) // 1024
+        return None
+    if shutil.which("vm_stat") is not None:
+        return _vm_stat_mib()
     return None
 
 

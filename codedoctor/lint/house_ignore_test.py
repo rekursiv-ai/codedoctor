@@ -67,9 +67,7 @@ def test_a_finding_outside_every_statement_is_its_own_line() -> None:
 
 def test_the_innermost_header_wins_and_a_line_past_the_end_is_alone() -> None:
     """A wrapped call inside a def is its own statement, not the def's header."""
-    unit = _unit(
-        "def f(\n    a,\n):\n    return g(\n        a,\n    )\n\nz = 1\n",
-    )
+    unit = _unit("def f(\n    a,\n):\n    return g(\n        a,\n    )\n\nz = 1\n")
 
     assert house_ignore.statement_lines(unit, 2) == range(1, 4)
     assert house_ignore.statement_lines(unit, 5) == range(4, 7)

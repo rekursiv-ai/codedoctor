@@ -125,10 +125,7 @@ def test_a_bad_table_is_a_usage_error(
     assert fragment in err
 
 
-@pytest.mark.parametrize(
-    "body",
-    ["[tool.tool\n", "[tool]\ntool = 3\n", "tool = 1\n"],
-)
+@pytest.mark.parametrize("body", ["[tool.tool\n", "[tool]\ntool = 3\n", "tool = 1\n"])
 def test_an_unreadable_table_is_a_usage_error(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -269,12 +266,7 @@ def test_a_set_default_types_the_table_over_its_converter(tmp_path: Path) -> Non
     parser.add_argument("--tag", action="append", type=str, default=[])
     _pyproject(tmp_path, '[tool.tool]\ntag = ["a"]\n')
 
-    flags, _ = pyproject_flags.parse_args(
-        parser,
-        tool="tool",
-        argv=[],
-        start=tmp_path,
-    )
+    flags, _ = pyproject_flags.parse_args(parser, tool="tool", argv=[], start=tmp_path)
 
     assert vars(flags)["tag"] == ["a"]
 

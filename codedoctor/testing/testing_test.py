@@ -1069,11 +1069,7 @@ def test_the_cli_floors_the_spooled_files(
     monkeypatch.setattr(sys, "argv", ["testing", "coverage-floor"])
 
     assert testing.main() == 4
-    assert processes.calls[-1][1:4] == [
-        "-m",
-        "codedoctor.coverage_floor",
-        "--data",
-    ]
+    assert processes.calls[-1][1:4] == ["-m", "codedoctor.coverage_floor", "--data"]
 
 
 def test_the_cli_runs_a_tier(
@@ -1398,10 +1394,7 @@ def test_a_spooled_test_file_named_test_first_runs_itself(tmp_path: Path) -> Non
                 "Run one whole-suite pytest tier.",
             ],
         ),
-        (
-            ["tier", "--help"],
-            ["The tier.", "--plugin MODULE", "pytest-global"],
-        ),
+        (["tier", "--help"], ["The tier.", "--plugin MODULE", "pytest-global"]),
     ],
     ids=["commands", "tier"],
 )
@@ -1431,9 +1424,7 @@ def test_the_help_opens_with_the_module_docstring(
         testing.main()
     assert (
         capsys.readouterr().out.split("\n\n")[1]
-        == (testing.__doc__ or "").split(
-            "\n\n",
-        )[0]
+        == (testing.__doc__ or "").split("\n\n")[0]
     )
 
 
@@ -1465,9 +1456,7 @@ def test_a_bad_command_line_is_a_usage_error(
     assert error in capsys.readouterr().err
 
 
-def test_parse_args_reads_the_argv_it_is_given(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_parse_args_reads_the_argv_it_is_given(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", ["testing", "pytest"])
     flags = testing._parse_args(
         argparse.ArgumentParser(),
@@ -1550,9 +1539,7 @@ def test_a_tier_s_full_run_and_collection_are_exact(tmp_path: Path) -> None:
     ]
 
 
-def test_a_full_run_without_testmon_or_progress_args_adds_none(
-    tmp_path: Path,
-) -> None:
+def test_a_full_run_without_testmon_or_progress_args_adds_none(tmp_path: Path) -> None:
     tools = _Tiers()
 
     testing.tier(

@@ -171,9 +171,7 @@ def test_a_concurrent_install_is_reused_after_locking(
 
 
 @pytest.mark.network_github
-def test_standalone_release_installs_and_indexes_without_path(
-    tmp_path: Path,
-) -> None:
+def test_standalone_release_installs_and_indexes_without_path(tmp_path: Path) -> None:
     assert codegraph.executable() is None
     codegraph.install()
     binary = codegraph.executable()

@@ -299,9 +299,7 @@ def diagnostics(report: str, *, overlay: Path, root: Path) -> list[Diagnostic]:
     """
     found: list[Diagnostic] = []
     for item in from_plain(
-        json_loads(report, dict[str, object]).get(
-            "generalDiagnostics",
-        ),
+        json_loads(report, dict[str, object]).get("generalDiagnostics"),
         list[dict[str, object]],
     ):
         checked = Path(from_plain(item.get("file"), str))
@@ -383,12 +381,7 @@ def pyrefly_diagnostics(report: str, *, overlay: Path, root: Path) -> list[Diagn
         column = from_plain(item.get("column"), int) - 1
         rule = from_plain(item.get("name"), str)
         message = from_plain(item.get("description"), str)
-        probed_at = _probe_span(
-            checked,
-            line=line,
-            checker="pyrefly",
-            overlay=overlay,
-        )
+        probed_at = _probe_span(checked, line=line, checker="pyrefly", overlay=overlay)
         redundant = column in probed_at
         if redundant and (rule, message) != ("reveal-type", "revealed type: Never"):
             continue

@@ -7,6 +7,7 @@ from typing import Final, cast
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 
@@ -64,10 +65,7 @@ def test_a_worker_count_never_resolves_below_serial(given: str, expected: int) -
     assert worker_count(given) == expected
 
 
-def _topology(
-    root: Path,
-    cores: list[tuple[int, int, int]],
-) -> Path:
+def _topology(root: Path, cores: list[tuple[int, int, int]]) -> Path:
     """Write a fake ``/sys/devices/system/cpu``: one (package, core, max kHz) per logical CPU."""
     for i, (package, core, freq) in enumerate(cores):
         cpu = root / f"cpu{i}"
@@ -287,7 +285,7 @@ def _vm_stat(bin_dir: Path, *, free: int, file_backed: int, inactive: int) -> No
     )
 
 
-def test_vm_stat_wins_and_counts_free_and_file_backed_but_not_inactive(
+def test_without_meminfo_vm_stat_counts_free_and_file_backed_but_not_inactive(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -296,9 +294,45 @@ def test_vm_stat_wins_and_counts_free_and_file_backed_but_not_inactive(
     # 10 GiB inactive must not count.
     _vm_stat(bin_dir, free=131_072, file_backed=131_072, inactive=655_360)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    looked_up: list[str] = []
+    which = shutil.which
+
+    def recorded(name: str) -> str | None:
+        looked_up.append(name)
+        return which(name)
+
+    monkeypatch.setattr(shutil, "which", recorded)
+    cpu = _topology(tmp_path / "cpu", [(0, c, 1) for c in range(32)])
+    assert default_workers(cpu=cpu, meminfo=tmp_path / "absent") == 2
+    # Named exactly: macOS's case-insensitive filesystem finds ``VM_STAT`` too.
+    assert looked_up == ["vm_stat"]
+
+
+def test_without_meminfo_or_vm_stat_memory_caps_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def nowhere(name: str) -> None:
+        del name
+
+    monkeypatch.setattr(shutil, "which", nowhere)
+    cpu = _topology(tmp_path / "cpu", [(0, c, 1) for c in range(32)])
+    assert worker_count_module._available_mib(tmp_path / "absent") is None
+    assert default_workers(cpu=cpu, meminfo=tmp_path / "absent") == 12
+
+
+def test_a_meminfo_that_exists_wins_over_vm_stat(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every Mac has ``vm_stat``, so preferring it ignored the meminfo passed in."""
+    bin_dir = tmp_path / "bin"
+    # 4 GiB by vm_stat caps 32 uniform cores at 2; 1,000,000 MiB caps nothing.
+    _vm_stat(bin_dir, free=131_072, file_backed=131_072, inactive=0)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     cpu = _topology(tmp_path / "cpu", [(0, c, 1) for c in range(32)])
     meminfo = _meminfo(tmp_path / "meminfo", 1_000_000)
-    assert default_workers(cpu=cpu, meminfo=meminfo) == 2
+    assert default_workers(cpu=cpu, meminfo=meminfo) == 12
 
 
 def test_an_unusable_vm_stat_leaves_the_formula_uncapped(

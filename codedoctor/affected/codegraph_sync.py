@@ -79,11 +79,7 @@ def main() -> int:
             sys.stderr.write(f"codegraph-sync: {problem}\n")
         return int(bool(problem))
     if opted_in(os.environ) and (
-        problem := sync(
-            Path.cwd(),
-            caches=flags.caches,
-            run=run_argv,
-        )
+        problem := sync(Path.cwd(), caches=flags.caches, run=run_argv)
     ):
         sys.stderr.write(f"codegraph-sync: {problem}\n")
     return 0
@@ -108,12 +104,7 @@ def opted_in(environ: Mapping[str, str]) -> bool:
     )
 
 
-def sync(
-    root: Path,
-    *,
-    caches: Path,
-    run: Callable[[Sequence[str]], int],
-) -> str:
+def sync(root: Path, *, caches: Path, run: Callable[[Sequence[str]], int]) -> str:
     """Sync the current worktree's files into its CodeGraph index.
 
     Args:

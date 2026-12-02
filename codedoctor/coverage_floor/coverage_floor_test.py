@@ -61,11 +61,7 @@ def _measured(
     recorded.write()
 
 
-def _main(
-    monkeypatch: pytest.MonkeyPatch,
-    *args: str,
-    data: str = ".coverage",
-) -> int:
+def _main(monkeypatch: pytest.MonkeyPatch, *args: str, data: str = ".coverage") -> int:
     monkeypatch.setattr(sys, "argv", ["coverage_floor", "--data", data, *args])
     return coverage_floor.main()
 
@@ -437,10 +433,7 @@ def test_one_run_reports_both_untested_and_under_covered_sources(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An untested source must not hide another source's shortfall."""
-    _tree(
-        tmp_path,
-        {"pkg/bare.py": _SOURCE, "pkg/m.py": _SOURCE, "pkg/m_test.py": ""},
-    )
+    _tree(tmp_path, {"pkg/bare.py": _SOURCE, "pkg/m.py": _SOURCE, "pkg/m_test.py": ""})
     monkeypatch.chdir(tmp_path)
     _measured(
         tmp_path,
@@ -475,10 +468,7 @@ def test_main_floors_by_directory_when_asked(
     monkeypatch.chdir(tmp_path)
     _measured(
         tmp_path,
-        {
-            "pkg/m_test.py::t|run": {"pkg/m.py": _CALLED},
-            "": {"pkg/n.py": _ALL_TWENTY},
-        },
+        {"pkg/m_test.py::t|run": {"pkg/m.py": _CALLED}, "": {"pkg/n.py": _ALL_TWENTY}},
         data=tmp_path / ".coverage",
     )
     args = ("--scope", "directory", "--", "pkg/m.py", "pkg/n.py")

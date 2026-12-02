@@ -142,11 +142,7 @@ def test_every_phase_failure_counts_and_only_teardown_finishes(
             0,
             set[str](),
         ),
-        (
-            "selected\nfailed\ta_test.py::test_a[x\ty]\n",
-            1,
-            {"a_test.py"},
-        ),
+        ("selected\nfailed\ta_test.py::test_a[x\ty]\n", 1, {"a_test.py"}),
     ],
 )
 def test_handoff_keeps_failures_and_incomplete_collections(
@@ -206,13 +202,7 @@ def test_a_source_changed_since_its_tests_ran_is_named(
     recorded.write()
     recorded.close()
     before = {name: outcomes.fingerprint(tmp_path / name) for name in ("a.py", "b.py")}
-    outcomes.save(
-        data,
-        events=tmp_path / "events",
-        tests=[],
-        status=0,
-        sources=before,
-    )
+    outcomes.save(data, events=tmp_path / "events", tests=[], status=0, sources=before)
     if edit == "edited":
         (tmp_path / "a.py").write_text("\nx = 1\n")
     elif edit == "deleted":

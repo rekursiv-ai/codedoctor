@@ -739,11 +739,7 @@ def mutant_outcomes(
         status = status_by_exit_code[code]
         if not any(
             fnmatch.fnmatchcase(name, pattern) for pattern in filters
-        ) or status in {
-            "killed",
-            "timeout",
-            "caught by type check",
-        }:
+        ) or status in {"killed", "timeout", "caught by type check"}:
             continue
         if status in outcomes:
             outcomes[status].append(name)
@@ -1500,12 +1496,7 @@ def _erase_unobservable(code: str, *, context: str) -> str:
             if (
                 full
                 and dtype is not None
-                and _numpy_member(dtype)
-                in {
-                    "float16",
-                    "float32",
-                    "float64",
-                }
+                and _numpy_member(dtype) in {"float16", "float32", "float64"}
             ):
                 fill_keyword = next(
                     (k for k in node.keywords if k.arg == "fill_value"),
@@ -2182,12 +2173,7 @@ def _mutable_function_names(path: Path, *, source: str) -> set[str]:
     return names
 
 
-def _mutant_function_name(
-    path: Path,
-    *,
-    name: str,
-    class_name: str = "",
-) -> str:
+def _mutant_function_name(path: Path, *, name: str, class_name: str = "") -> str:
     """Validate names against mutmut's mangling and runtime lookup rules."""
     try:
         mangled = mangle_function_name(name=name, class_name=class_name)
@@ -2202,9 +2188,7 @@ def _mutant_function_name(
 def _failure_guide() -> None:
     sys.stdout.flush()
     guide = _THIS.with_name("README.md").resolve().as_uri()
-    sys.stderr.write(
-        f"mutation: FAILED: read {guide} before changing code or tests\n",
-    )
+    sys.stderr.write(f"mutation: FAILED: read {guide} before changing code or tests\n")
 
 
 def _main() -> int:

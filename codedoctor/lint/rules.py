@@ -2683,10 +2683,7 @@ class UnderscoreParamRule:
                     if isinstance(body[0], (*_DEF_KINDS, ast.ClassDef))
                     else []
                 )
-                first_line = min(
-                    (d.lineno for d in decorators),
-                    default=body[0].lineno,
-                )
+                first_line = min((d.lineno for d in decorators), default=body[0].lineno)
                 at = _offset(starts, first_line, body[0].col_offset)
                 end = _offset(starts, body[0].end_lineno, body[0].end_col_offset)
                 indent = " " * body[0].col_offset
@@ -4357,9 +4354,7 @@ class AssertRule:
                 message = (
                     f'"Expected {test}."'
                     if '"' not in test
-                    else repr(
-                        f"Expected {test}.",
-                    )
+                    else repr(f"Expected {test}.")
                 )
             else:
                 # Verbatim, so quoting and implicit concatenation survive; a
@@ -4869,12 +4864,7 @@ class CliShapeRule:
                         ),
                     )
 
-    def _description(
-        self,
-        unit: Unit,
-        *,
-        polyglot: bool,
-    ) -> Iterator[tuple[int, str]]:
+    def _description(self, unit: Unit, *, polyglot: bool) -> Iterator[tuple[int, str]]:
         """Check (f): the ``description=`` docstring idiom matches the file shape."""
         want = _description_idiom(polyglot=polyglot)
         for call, _ in _wrong_descriptions(unit, polyglot=polyglot):
@@ -5825,10 +5815,7 @@ def _inlinable_forwarders(
     reached = _names_reached_by_siblings(
         unit.path,
         names,
-    ) | _names_reached_by_importers(
-        unit.path,
-        names,
-    )
+    ) | _names_reached_by_importers(unit.path, names)
     found: list[tuple[ast.FunctionDef, list[tuple[ast.Call, str]]]] = []
     for node in candidates:
         if node.name in reached:
@@ -7737,10 +7724,7 @@ def _insert_cwd_bindings(source: str, *, needs_this: bool) -> str:
     head = (
         lines[:insert_at]
         if imported_final
-        else [
-            *lines[:insert_at],
-            "from typing import Final\n",
-        ]
+        else [*lines[:insert_at], "from typing import Final\n"]
     )
     prefix = "".join(head).rstrip("\n")
     suffix = "".join(lines[insert_at:]).lstrip("\n")
@@ -8309,10 +8293,7 @@ def _in_annotation(node: ast.AST, *, parents: Mapping[ast.AST, ast.AST]) -> bool
             case ast.arg(annotation=annotation) if annotation is child:
                 return True
             case (
-                ast.FunctionDef(returns=returns)
-                | ast.AsyncFunctionDef(
-                    returns=returns,
-                )
+                ast.FunctionDef(returns=returns) | ast.AsyncFunctionDef(returns=returns)
             ) if returns is child:
                 return True
             case ast.AnnAssign(annotation=annotation) if annotation is child:
@@ -8613,10 +8594,7 @@ def _nested_imports(unit: Unit) -> tuple[ast.Import | ast.ImportFrom, ...]:
     )
 
 
-def _is_module_scope(
-    node: ast.AST,
-    parents: Mapping[ast.AST, ast.AST],
-) -> bool:
+def _is_module_scope(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
     """Whether ``node`` is not nested inside a callable or class."""
     parent = parents.get(node)
     while parent is not None:
@@ -8671,11 +8649,7 @@ def _is_type_checking_import(
     return isinstance(parent, ast.If) and _is_type_checking_test(parent.test)
 
 
-def _house_ignore(
-    unit: Unit,
-    node: ast.Import | ast.ImportFrom,
-    rule: str,
-) -> bool:
+def _house_ignore(unit: Unit, node: ast.Import | ast.ImportFrom, rule: str) -> bool:
     """Whether a node carries a codedoctor lint suppression for ``rule``."""
     end_lineno = node.end_lineno or node.lineno
     lines = unit.lines[node.lineno - 1 : end_lineno]

@@ -433,10 +433,7 @@ def test_the_help_names_each_checker_and_the_fixer_module(
 
 @pytest.mark.parametrize(
     ("docstring", "after_usage"),
-    [
-        (typecheck.__doc__, "Run one type checker once"),
-        (None, "positional arguments:"),
-    ],
+    [(typecheck.__doc__, "Run one type checker once"), (None, "positional arguments:")],
     ids=["docstring", "optimized away"],
 )
 def test_main_help_describes_the_gate_from_its_docstring(

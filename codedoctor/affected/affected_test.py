@@ -47,11 +47,7 @@ def in_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def sync_worktree(*_args: object, **_kwargs: object) -> object:
         return "index unavailable"
 
-    monkeypatch.setattr(
-        backbone,
-        "sync_worktree",
-        sync_worktree,
-    )
+    monkeypatch.setattr(backbone, "sync_worktree", sync_worktree)
 
 
 # The harvester's only contract is that pytest accepts what it prints, and only pytest
@@ -663,9 +659,7 @@ def test_an_empty_boundary_matches_no_module(tmp_path: Path) -> None:
     )
 
 
-def test_a_relative_import_of_a_top_level_module_still_backs_it(
-    tmp_path: Path,
-) -> None:
+def test_a_relative_import_of_a_top_level_module_still_backs_it(tmp_path: Path) -> None:
     """`from .impl import X` beside a ROOT-level `impl.py` matches on neither arm.
 
     The tail pattern is `%.impl`, and a top-level module's dotted name is bare
@@ -782,9 +776,7 @@ def test_the_derived_tables_are_built_once_per_index_version(
     assert len(builds) == 2
 
 
-def test_an_underscore_in_a_module_name_is_not_a_like_wildcard(
-    tmp_path: Path,
-) -> None:
+def test_an_underscore_in_a_module_name_is_not_a_like_wildcard(tmp_path: Path) -> None:
     """`_` matches any single character in LIKE, and module names are full of it.
 
     Without escaping, importing `custom_types` would also satisfy a module
@@ -999,12 +991,7 @@ def test_a_query_failure_mid_read_falls_back(
 def test_nodeids_name_the_class_owning_a_test_method(tmp_path: Path) -> None:
     """`Suite` is absent: pytest collects only classes matching `python_classes`."""
     _tree(tmp_path)
-    assert harvest(
-        _index(tmp_path),
-        changed=["lib.py"],
-        depth=1,
-        emit="nodeids",
-    ) == [
+    assert harvest(_index(tmp_path), changed=["lib.py"], depth=1, emit="nodeids") == [
         "dyn_test.py::test_dynamic",
         "lib_test.py::TestSuite::test_owned",
         "lib_test.py::test_helper",
@@ -1050,12 +1037,12 @@ def test_a_node_reached_at_two_depths_is_emitted_once(tmp_path: Path) -> None:
 
 
 def test_files_projection_includes_the_inputs(tmp_path: Path) -> None:
-    assert harvest(
-        _index(tmp_path),
-        changed=["lib.py"],
-        depth=1,
-        emit="files",
-    ) == ["dyn_test.py", "lib.py", "lib_test.py", "mid.py"]
+    assert harvest(_index(tmp_path), changed=["lib.py"], depth=1, emit="files") == [
+        "dyn_test.py",
+        "lib.py",
+        "lib_test.py",
+        "mid.py",
+    ]
 
 
 def test_a_missing_index_still_names_the_changed_files(tmp_path: Path) -> None:
@@ -1440,9 +1427,7 @@ def test_the_worker_count_reaches_harvest_from_the_command_line(
 
 
 @pytest.mark.cli_python_subprocess
-def test_an_empty_worker_count_is_serial_not_an_argparse_error(
-    tmp_path: Path,
-) -> None:
+def test_an_empty_worker_count_is_serial_not_an_argparse_error(tmp_path: Path) -> None:
     """An empty ``--workers`` must degrade to serial, never take the harvester down.
 
     A shell interpolating an unset count passes `--workers ''`. `type=int`
@@ -2062,9 +2047,7 @@ def test_globs_accepts_lists_and_falls_back_for_other_values() -> None:
     assert affected._globs(None, default=["x"]) == ["x"]
 
 
-def test_selector_method_without_class_owner_uses_file_selector(
-    tmp_path: Path,
-) -> None:
+def test_selector_method_without_class_owner_uses_file_selector(tmp_path: Path) -> None:
     """A method without a class edge remains directly selectable."""
     database = _graph(tmp_path / "index.db", nodes=[])
     derived = affected.ensure_derived(database)
@@ -2088,9 +2071,7 @@ def test_selector_method_without_class_owner_uses_file_selector(
         connection.close()
 
 
-def _recorded_harvest(
-    monkeypatch: pytest.MonkeyPatch,
-) -> list[dict[str, object]]:
+def _recorded_harvest(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
     """Replace ``harvest`` with a recorder and worktree sync with a successful fake."""
     calls: list[dict[str, object]] = []
 
@@ -2675,10 +2656,7 @@ def test_an_unchanged_caller_still_reaches_an_edited_symbol(tmp_path: Path) -> N
         depth=1,
         emit="files",
         overlay=overlay,
-    ) == [
-        "a.py",
-        "b.py",
-    ]
+    ) == ["a.py", "b.py"]
     assert "c_test.py::test_c" in harvest(
         database,
         changed=["a.py"],
@@ -3087,9 +3065,7 @@ def test_the_current_worktree_index_reaches_harvest(
     assert calls[0]["depth"] == 1
 
 
-def test_an_explicit_database_is_read_alone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_an_explicit_database_is_read_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     """`--database` names an index to walk as it stands, with no overlay."""
     calls = _recorded_harvest(monkeypatch)
     monkeypatch.delenv("SKIP", raising=False)

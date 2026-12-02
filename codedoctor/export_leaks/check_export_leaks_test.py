@@ -115,9 +115,7 @@ def test_touched_configs_selects_everything_for_conftest(tmp_path: Path) -> None
     )
 
 
-def test_main_exports_packages_concurrently(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_main_exports_packages_concurrently(monkeypatch: pytest.MonkeyPatch) -> None:
     """``--workers N`` exports N packages at once.
 
     A barrier is what separates real concurrency from a serial loop: run
@@ -278,11 +276,7 @@ def test_check_returns_export_stderr_on_failure(
     def run(*_args: object, **_kwargs: object) -> object:
         return subprocess.CompletedProcess([], 2, "", "bad export\n")
 
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        run,
-    )
+    monkeypatch.setattr(subprocess, "run", run)
     assert check_export_leaks.check(_package(tmp_path, "loop/a"), root=tmp_path) == (
         "bad export"
     )
@@ -383,11 +377,7 @@ def test_export_exit_is_failure_even_without_diagnostics(
     def run(*_args: object, **_kwargs: object) -> object:
         return subprocess.CompletedProcess([], 1, "", stderr)
 
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        run,
-    )
+    monkeypatch.setattr(subprocess, "run", run)
     assert (
         check_export_leaks.check(_package(tmp_path, "loop/a"), root=tmp_path)
         == "export exited 1"
@@ -403,11 +393,7 @@ def test_format_check_reports_ruff_output(
     def run(*_args: object, **_kwargs: object) -> object:
         return subprocess.CompletedProcess([], 1, "bad.py\n", "")
 
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        run,
-    )
+    monkeypatch.setattr(subprocess, "run", run)
     assert check_export_leaks._format_check(tmp_path) == (
         "exported tree is not format-clean (the export rewrites line lengths; "
         "run `ruff format` on the exported tree to see the wrapping it wants):\n"
@@ -424,11 +410,7 @@ def test_format_check_accepts_clean_tree(
     def run(*_args: object, **_kwargs: object) -> object:
         return subprocess.CompletedProcess([], 0, "", "")
 
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        run,
-    )
+    monkeypatch.setattr(subprocess, "run", run)
     assert check_export_leaks._format_check(tmp_path) == ""
 
 

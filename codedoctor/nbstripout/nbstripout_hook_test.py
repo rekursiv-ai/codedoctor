@@ -81,9 +81,7 @@ def test_missing_binary_reports_127(
     assert capsys.readouterr().err == "nbstripout or nbstripout-fast is required.\n"
 
 
-def test_filenames_reach_the_underlying_tool(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_filenames_reach_the_underlying_tool(monkeypatch: pytest.MonkeyPatch) -> None:
     """pre-commit appends the changed files; dropping them strips nothing."""
     calls = _install(monkeypatch, "nbstripout-fast", argv=("a.ipynb", "b.ipynb"))
 
