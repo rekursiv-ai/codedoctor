@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, cast
 
+import collections
+
+from _pytest import threadexception
 from mutmut.mutation import trampoline
 
 import pytest
@@ -46,8 +49,9 @@ def test_fails():
         ("pkg.mod.x_f__mutmut_1", "test_fails", 1),
         ("", "test_skipped", 0),
         ("", "nothing", 5),
+        # Not ``fail``: mutmut's forced-fail run makes every mutated function in
+        # the process raise, this plugin's hooks too while they are mutated.
         ("stats", "test_skipped", 0),
-        ("fail", "test_skipped", 0),
     ],
     ids=[
         "mutant-all-skipped",
@@ -58,7 +62,6 @@ def test_fails():
         "clean-all-skipped",
         "clean-none-selected",
         "stats-all-skipped",
-        "forced-fail-all-skipped",
     ],
 )
 def test_only_a_mutant_run_that_ran_no_test_fails(
@@ -85,9 +88,74 @@ def test_only_a_mutant_run_that_ran_no_test_fails(
     assert result.ret == status, result.outlines
 
 
+_CRASHING_THREAD = """\
+import threading
+
+import pytest
+
+
+def _crash():
+    raise AttributeError("'NoneType' object has no attribute 'run_forever'")
+
+
+# As wesearch's conftest builds a browser pool at module teardown: after ``-x``
+# stops a run, pytest tears it down inside its own ``pytest_sessionfinish``.
+@pytest.fixture(scope="module", autouse=True)
+def pool():
+    yield
+    worker = threading.Thread(target=_crash)
+    worker.start()
+    worker.join()
+"""
+
+
+def test_a_mutant_run_whose_thread_crashed_is_a_kill_not_an_escape(
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Measured: a mutant that crashed wesearch's browser loop thread read "suspicious".
+
+    Pytest raised the crash out of ``pytest.main`` at cleanup, under ``-W error``
+    as this repository runs, and mutmut files any exception it gets as a
+    harness failure rather than the kill it was.
+    """
+    pytester.makeconftest(_CRASHING_THREAD)
+    pytester.makepyfile(
+        probe_test=(
+            "def test_fails_under_the_mutant():\n"
+            "    raise AttributeError\n\n\n"
+            "def test_never_reached():\n"
+            "    pass\n"
+        ),
+    )
+    monkeypatch.setenv("MUTANT_UNDER_TEST", "pkg.mod.x_f__mutmut_1")
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+
+    result = pytester.runpytest_inprocess(
+        # Mutmut stops a mutant's run at its first failure.
+        "-x",
+        "-W",
+        "error",
+        # This session already imported the plugin, so pytest cannot rewrite it.
+        "-W",
+        "ignore::pytest.PytestAssertRewriteWarning",
+        "-p",
+        "codedoctor.mutation.mutmut_outcome",
+        "probe_test.py",
+    )
+
+    assert result.ret == pytest.ExitCode.TESTS_FAILED, result.errlines[-4:]
+
+
 class _Session:
     def __init__(self, exitstatus: int | pytest.ExitCode) -> None:
         self.exitstatus = exitstatus
+        self.config = _StashedConfig()
+
+
+class _StashedConfig:
+    def __init__(self) -> None:
+        self.stash = pytest.Stash()
 
 
 def _report(when: Literal["setup", "call", "teardown"]) -> pytest.TestReport:
@@ -130,6 +198,39 @@ def test_a_mutant_run_that_ran_no_test_body_fails(
     ran.pytest_sessionfinish(session, exitstatus)
 
     assert session.exitstatus == finished
+
+
+@pytest.mark.parametrize("mutant", [True, False])
+def test_a_crash_left_at_session_end_fails_only_a_mutant_run(*, mutant: bool) -> None:
+    ran = mutmut_outcome._Ran(mutant=mutant)
+    ran.pytest_runtest_logreport(_report("call"))
+    session = _Session(pytest.ExitCode.OK)
+    queued = collections.deque[threadexception.ThreadExceptionMeta | BaseException](
+        [RuntimeError("thread crashed")],
+    )
+    session.config.stash[threadexception.thread_exceptions] = queued
+
+    ran.pytest_sessionfinish(session, pytest.ExitCode.OK)
+
+    assert session.exitstatus == (
+        pytest.ExitCode.TESTS_FAILED if mutant else pytest.ExitCode.OK
+    )
+    # Not a mutant run: pytest still reports the crash as it always has.
+    assert len(queued) == (0 if mutant else 1)
+
+
+def test_the_finish_hook_runs_after_pytest_tears_the_last_fixtures_down() -> None:
+    """Measured: run first, a wesearch fixture's thread crashed after the check.
+
+    Pytest calls a later-registered plugin's hook first, and this one registers
+    at configure, ahead of the runner's teardown under ``-x``.
+    """
+    # Where ``pytest.hookimpl`` records its options on the function.
+    options = cast(
+        dict[str, object],
+        getattr(mutmut_outcome._Ran.pytest_sessionfinish, "pytest_impl"),  # noqa: B009 -- No typed attribute holds them.
+    )
+    assert options["trylast"] is True
 
 
 class _Plugins:
