@@ -185,7 +185,7 @@ def _index(tmp_path: Path) -> Path:
     connection.executescript(
         "CREATE TABLE nodes (id TEXT PRIMARY KEY, kind TEXT, name TEXT,"
         " file_path TEXT, qualified_name TEXT, start_line INTEGER, end_line INTEGER);"
-        "CREATE TABLE edges (source TEXT, target TEXT, kind TEXT);"
+        "CREATE TABLE edges (source TEXT, target TEXT, kind TEXT, metadata TEXT);"
         "CREATE TABLE unresolved_refs (from_node_id TEXT, reference_name TEXT,"
         " reference_kind TEXT, file_path TEXT, name_tail TEXT);",
     )
@@ -250,7 +250,7 @@ def _index(tmp_path: Path) -> Path:
         ("n:dyntest", "loaded.helper", "calls", "dyn_test.py", "helper"),
     )
     connection.executemany(
-        "INSERT INTO edges VALUES (?, ?, ?)",
+        "INSERT INTO edges (source, target, kind) VALUES (?, ?, ?)",
         [
             ("n:libtest", "n:lib", "calls"),
             ("n:method", "n:lib", "calls"),
@@ -427,7 +427,7 @@ def test_an_import_matches_a_whole_module_component_not_a_bare_suffix(
         ],
     )
     connection.execute(
-        "INSERT INTO edges VALUES ('n:stdlibtest', 'n:custom', 'instantiates')",
+        "INSERT INTO edges (source, target, kind) VALUES ('n:stdlibtest', 'n:custom', 'instantiates')",
     )
     connection.commit()
     connection.close()
@@ -498,7 +498,7 @@ def test_an_exact_module_name_still_satisfies_the_import_test(tmp_path: Path) ->
     database = _index(tmp_path)
     connection = _fixture_db(database)
     connection.execute(
-        "INSERT INTO edges VALUES ('n:othertest', 'n:twin', 'instantiates')",
+        "INSERT INTO edges (source, target, kind) VALUES ('n:othertest', 'n:twin', 'instantiates')",
     )
     connection.commit()
     connection.close()
@@ -539,7 +539,7 @@ def test_a_relative_import_still_backs_its_own_package(tmp_path: Path) -> None:
         ],
     )
     connection.execute(
-        "INSERT INTO edges VALUES ('n:reltest', 'n:pkgw', 'instantiates')",
+        "INSERT INTO edges (source, target, kind) VALUES ('n:reltest', 'n:pkgw', 'instantiates')",
     )
     connection.commit()
     connection.close()
@@ -590,7 +590,7 @@ def test_a_multi_dot_relative_import_still_backs_its_package(tmp_path: Path) -> 
         ],
     )
     connection.execute(
-        "INSERT INTO edges VALUES ('n:deeptest', 'n:sib', 'instantiates')",
+        "INSERT INTO edges (source, target, kind) VALUES ('n:deeptest', 'n:sib', 'instantiates')",
     )
     connection.commit()
     connection.close()
@@ -647,7 +647,7 @@ def test_an_empty_boundary_matches_no_module(tmp_path: Path) -> None:
         ],
     )
     connection.execute(
-        "INSERT INTO edges VALUES ('n:bare', 'n:pkgonly', 'instantiates')",
+        "INSERT INTO edges (source, target, kind) VALUES ('n:bare', 'n:pkgonly', 'instantiates')",
     )
     connection.commit()
     connection.close()
@@ -691,7 +691,7 @@ def test_a_relative_import_of_a_top_level_module_still_backs_it(tmp_path: Path) 
         ],
     )
     connection.execute(
-        "INSERT INTO edges VALUES ('n:roottest', 'n:rootw', 'instantiates')",
+        "INSERT INTO edges (source, target, kind) VALUES ('n:roottest', 'n:rootw', 'instantiates')",
     )
     connection.commit()
     connection.close()
@@ -718,7 +718,7 @@ def test_a_torn_derived_build_is_retried_not_cached_as_done(tmp_path: Path) -> N
     connection.executescript(
         "CREATE TABLE nodes (id TEXT PRIMARY KEY, kind TEXT, name TEXT,"
         " file_path TEXT, qualified_name TEXT, start_line INTEGER, end_line INTEGER);"
-        "CREATE TABLE edges (source TEXT, target TEXT, kind TEXT);",
+        "CREATE TABLE edges (source TEXT, target TEXT, kind TEXT, metadata TEXT);",
     )
     connection.executemany(
         "INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -727,7 +727,9 @@ def test_a_torn_derived_build_is_retried_not_cached_as_done(tmp_path: Path) -> N
             ("n:dep", "function", "test_dep", "dep_test.py", "test_dep", 11, 19),
         ],
     )
-    connection.execute("INSERT INTO edges VALUES ('n:dep', 'n:src', 'calls')")
+    connection.execute(
+        "INSERT INTO edges (source, target, kind) VALUES ('n:dep', 'n:src', 'calls')",
+    )
     connection.commit()
     connection.close()
 
@@ -763,7 +765,9 @@ def test_the_derived_tables_are_built_once_per_index_version(
     assert first == second
 
     connection = _fixture_db(database)
-    connection.execute("INSERT INTO edges VALUES ('n:fartest', 'n:lib', 'calls')")
+    connection.execute(
+        "INSERT INTO edges (source, target, kind) VALUES ('n:fartest', 'n:lib', 'calls')",
+    )
     connection.commit()
     connection.close()
     assert "far_test.py::test_far" in harvest(
@@ -818,7 +822,7 @@ def test_an_underscore_in_a_module_name_is_not_a_like_wildcard(tmp_path: Path) -
         ],
     )
     connection.execute(
-        "INSERT INTO edges VALUES ('n:wildtest', 'n:wild', 'instantiates')",
+        "INSERT INTO edges (source, target, kind) VALUES ('n:wildtest', 'n:wild', 'instantiates')",
     )
     connection.commit()
     connection.close()
@@ -887,7 +891,7 @@ def test_a_unique_private_name_still_needs_an_import(tmp_path: Path) -> None:
         ],
     )
     connection.executemany(
-        "INSERT INTO edges VALUES (?, ?, ?)",
+        "INSERT INTO edges (source, target, kind) VALUES (?, ?, ?)",
         [
             ("n:stranger", "n:clock", "calls"),
             ("n:direct", "n:clock", "calls"),
@@ -902,6 +906,52 @@ def test_a_unique_private_name_still_needs_an_import(tmp_path: Path) -> None:
     assert "stranger_test.py::test_s" not in selected
     assert "direct_test.py::test_d" in selected
     assert "package_test.py::test_p" in selected
+
+
+@pytest.mark.parametrize("layer", ["backbone", "overlay"])
+def test_an_instance_method_edge_needs_an_import(tmp_path: Path, layer: str) -> None:
+    """Pillow's ``draw.text(...)`` must not reach the repo's sole ``text`` method.
+
+    CodeGraph binds a call on a receiver of unknown type to the only method of
+    that name, so thumbnail scripts landed in a Hubitat exporter's changeset.
+    Such an edge stands only when the caller imports the method's module.
+    """
+    metadata = '{"confidence":0.7,"resolvedBy":"instance-method","refName":"draw.text"}'
+    nodes: list[_Node] = [
+        ("n:text", "method", "text", "pkg/hub.py", 1),
+        ("n:stranger", "function", "test_s", "stranger_test.py", 1),
+        ("n:direct", "function", "test_d", "direct_test.py", 1),
+        ("imp:direct", "import", "pkg.hub", "direct_test.py", 11),
+    ]
+    database = _graph(
+        tmp_path / "backbone.db",
+        nodes=nodes if layer == "backbone" else [],
+    )
+    overlay = None
+    if layer == "overlay":
+        overlay = _overlay(
+            tmp_path,
+            changed=sorted({node[3] for node in nodes}),
+            nodes=nodes,
+        )
+    connection = _fixture_db(overlay or database)
+    connection.executemany(
+        "INSERT INTO edges VALUES (?, 'n:text', 'calls', ?)",
+        [("n:stranger", metadata), ("n:direct", metadata)],
+    )
+    connection.commit()
+    connection.close()
+
+    selected = harvest(
+        database,
+        changed=["pkg/hub.py"],
+        depth=1,
+        emit="nodeids",
+        overlay=overlay,
+    )
+
+    assert "stranger_test.py::test_s" not in selected
+    assert "direct_test.py::test_d" in selected
 
 
 @pytest.mark.cli_python_subprocess
@@ -1029,7 +1079,9 @@ def test_a_node_reached_at_two_depths_is_emitted_once(tmp_path: Path) -> None:
     """The walk yields one row per depth at which a node was reached."""
     database = _index(tmp_path)
     connection = _fixture_db(database)
-    connection.execute("INSERT INTO edges VALUES ('n:fartest', 'n:lib', 'calls')")
+    connection.execute(
+        "INSERT INTO edges (source, target, kind) VALUES ('n:fartest', 'n:lib', 'calls')",
+    )
     connection.commit()
     connection.close()
     nodeids = harvest(database, changed=["lib.py"], depth=2, emit="nodeids")
@@ -1787,7 +1839,7 @@ def test_a_stub_seeds_its_dependents(tmp_path: Path) -> None:
     connection.executescript(
         "CREATE TABLE nodes (id TEXT PRIMARY KEY, kind TEXT, name TEXT,"
         " file_path TEXT, qualified_name TEXT, start_line INTEGER, end_line INTEGER);"
-        "CREATE TABLE edges (source TEXT, target TEXT, kind TEXT);"
+        "CREATE TABLE edges (source TEXT, target TEXT, kind TEXT, metadata TEXT);"
         "CREATE TABLE unresolved_refs (from_node_id TEXT, reference_name TEXT,"
         " reference_kind TEXT, file_path TEXT, name_tail TEXT);",
     )
@@ -1798,7 +1850,9 @@ def test_a_stub_seeds_its_dependents(tmp_path: Path) -> None:
             ("n:caller", "function", "uses", "caller.py", "uses", 181, 189),
         ],
     )
-    connection.execute("INSERT INTO edges VALUES ('n:caller', 'n:api', 'calls')")
+    connection.execute(
+        "INSERT INTO edges (source, target, kind) VALUES ('n:caller', 'n:api', 'calls')",
+    )
     connection.commit()
     connection.close()
     assert harvest(database, changed=["api.pyi"], depth=1, emit="files") == [
@@ -2439,7 +2493,7 @@ def test_a_stub_dependent_is_a_file_to_check(tmp_path: Path) -> None:
     connection.executescript(
         "CREATE TABLE nodes (id TEXT PRIMARY KEY, kind TEXT, name TEXT,"
         " file_path TEXT, qualified_name TEXT, start_line INTEGER, end_line INTEGER);"
-        "CREATE TABLE edges (source TEXT, target TEXT, kind TEXT);"
+        "CREATE TABLE edges (source TEXT, target TEXT, kind TEXT, metadata TEXT);"
         "CREATE TABLE unresolved_refs (from_node_id TEXT, reference_name TEXT,"
         " reference_kind TEXT, file_path TEXT, name_tail TEXT);",
     )
@@ -2452,7 +2506,7 @@ def test_a_stub_dependent_is_a_file_to_check(tmp_path: Path) -> None:
         ],
     )
     connection.executemany(
-        "INSERT INTO edges VALUES (?, ?, ?)",
+        "INSERT INTO edges (source, target, kind) VALUES (?, ?, ?)",
         [("n:stub", "n:api", "calls"), ("n:js", "n:api", "calls")],
     )
     connection.commit()
@@ -2521,7 +2575,7 @@ def _graph(
     connection.executescript(
         "CREATE TABLE nodes (id TEXT PRIMARY KEY, kind TEXT, name TEXT,"
         " file_path TEXT, qualified_name TEXT, start_line INTEGER, end_line INTEGER);"
-        "CREATE TABLE edges (source TEXT, target TEXT, kind TEXT);"
+        "CREATE TABLE edges (source TEXT, target TEXT, kind TEXT, metadata TEXT);"
         "CREATE TABLE unresolved_refs (from_node_id TEXT, reference_name TEXT,"
         " reference_kind TEXT, file_path TEXT, name_tail TEXT);",
     )
@@ -2532,7 +2586,10 @@ def _graph(
             for i, kind, name, path, line in nodes
         ],
     )
-    connection.executemany("INSERT INTO edges VALUES (?, ?, ?)", edges)
+    connection.executemany(
+        "INSERT INTO edges (source, target, kind) VALUES (?, ?, ?)",
+        edges,
+    )
     connection.executemany(
         "INSERT INTO unresolved_refs VALUES (?, ?, 'calls', ?, ?)",
         [(caller, tail, path, tail) for caller, tail, path in refs],
@@ -3043,7 +3100,9 @@ def test_the_derived_cache_is_group_readable_and_keyed_on_this_code(
     assert sibling.exists()
     assert not other.exists()
     with closing(_fixture_db(database)) as connection, connection:
-        connection.execute("INSERT INTO edges VALUES ('n:a', 'n:b', 'calls')")
+        connection.execute(
+            "INSERT INTO edges (source, target, kind) VALUES ('n:a', 'n:b', 'calls')",
+        )
     second = affected.ensure_derived(database)
     assert second is not None
     assert second.name.endswith(f"-{code}")

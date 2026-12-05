@@ -845,6 +845,10 @@ back(id, depth, kind, name, file_path) AS (
     -- Unless it is PRIVATE: CodeGraph bound every `self._clock()` in the tree
     -- to the sole top-level `_clock`, and a `_name` is never aliased or
     -- re-exported, so only an importer of its module can reach it.
+    -- Or the edge was resolved by INSTANCE METHOD name alone: CodeGraph bound
+    -- Pillow's `draw.text(...)` to the repo's sole `text` method, putting
+    -- thumbnail scripts in a Hubitat exporter's changeset. The receiver's type
+    -- is unknown there, so the caller must import the method's module.
     --
     -- `all_modules` maps `file_path -> dotted module`, built in Python rather
     -- than derived here: SQL `replace(path, '.py', '')` strips that substring
@@ -867,7 +871,9 @@ back(id, depth, kind, name, file_path) AS (
       source.file_path = back.file_path
       OR (COALESCE((SELECT n FROM temp.oanycount WHERE name = back.name),
                    (SELECT n FROM derived.anycount WHERE name = back.name)) < 2
-          AND (substr(back.name, 1, 1) != '_'
+          AND ((substr(back.name, 1, 1) != '_'
+                AND COALESCE(json_extract(edges.metadata, '$.resolvedBy'), '')
+                    != 'instance-method')
                -- `from pkg import mod` records only `pkg`.
                OR EXISTS (
                  SELECT 1 FROM all_imports imported
@@ -894,7 +900,9 @@ back(id, depth, kind, name, file_path) AS (
       source.file_path = back.file_path
       OR (COALESCE((SELECT n FROM temp.oanycount WHERE name = back.name),
                    (SELECT n FROM derived.anycount WHERE name = back.name)) < 2
-          AND (substr(back.name, 1, 1) != '_'
+          AND ((substr(back.name, 1, 1) != '_'
+                AND COALESCE(json_extract(edges.metadata, '$.resolvedBy'), '')
+                    != 'instance-method')
                OR EXISTS (
                  SELECT 1 FROM all_imports imported
                  JOIN all_modules modules ON modules.file_path = back.file_path
@@ -1001,7 +1009,7 @@ def _lay_over(connection: sqlite3.Connection, overlay: Path | None) -> None:
         CREATE TEMP TABLE onodes (id TEXT PRIMARY KEY, kind TEXT, name TEXT,
           file_path TEXT, start_line INTEGER, end_line INTEGER);
         CREATE INDEX temp.ix_onodes ON onodes(file_path);
-        CREATE TEMP TABLE oedges (source TEXT, target TEXT, kind TEXT);
+        CREATE TEMP TABLE oedges (source TEXT, target TEXT, kind TEXT, metadata TEXT);
         CREATE INDEX temp.ix_oedges ON oedges(target);
         CREATE TEMP TABLE orefs (from_node_id TEXT, name_tail TEXT, file_path TEXT);
         CREATE INDEX temp.ix_orefs ON orefs(name_tail);
@@ -1048,7 +1056,8 @@ def _lay_over(connection: sqlite3.Connection, overlay: Path | None) -> None:
                  n.start_line, n.end_line
           FROM overlay.nodes n LEFT JOIN temp.idmap ON idmap.new_id = n.id;
         INSERT INTO temp.oedges
-          SELECT COALESCE(s.old_id, e.source), COALESCE(t.old_id, e.target), e.kind
+          SELECT COALESCE(s.old_id, e.source), COALESCE(t.old_id, e.target), e.kind,
+                 e.metadata
           FROM overlay.edges e
           LEFT JOIN temp.idmap s ON s.new_id = e.source
           LEFT JOIN temp.idmap t ON t.new_id = e.target;
