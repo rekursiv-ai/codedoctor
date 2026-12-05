@@ -460,7 +460,7 @@ dev = [
     { name = "tomlkit", specifier = ">=0.15.2" },
     { name = "tqdm", specifier = ">=4.70.1" },
     { name = "twine" },
-    { name = "ty", specifier = ">=0.0.104" },
+    { name = "ty", specifier = ">=1.2.0" },
     { name = "wrapt", specifier = ">=2.5.2" },
 ]
 lint = [
@@ -484,7 +484,7 @@ pre-commit = [
     { name = "ruamel-yaml", specifier = ">=0.18.6" },
     { name = "ruff", specifier = ">=0.17.3" },
     { name = "tomlkit", specifier = ">=0.15.2" },
-    { name = "ty", specifier = ">=0.0.104" },
+    { name = "ty", specifier = ">=1.2.0" },
     { name = "wrapt", specifier = ">=2.5.2" },
 ]
 publish = [
@@ -506,7 +506,7 @@ typecheck = [
     { name = "basedpyright", specifier = ">=1.40.2" },
     { name = "pyrefly", specifier = ">=1.4.0" },
     { name = "rekursiv-ai-typings", git = "https://github.com/rekursiv-ai/typings?branch=main" },
-    { name = "ty", specifier = ">=0.0.104" },
+    { name = "ty", specifier = ">=1.2.0" },
 ]
 
 [[package]]
@@ -2010,8 +2010,8 @@ wheels = [
 
 [[package]]
 name = "rekursiv-ai-typings"
-version = "0.1.29.dev19+g5dec11f86"
-source = { git = "https://github.com/rekursiv-ai/typings?branch=main#5dec11f86715ce30c5343f7a8c652853d91026ef" }
+version = "0.1.29.dev20+gd71398f4c"
+source = { git = "https://github.com/rekursiv-ai/typings?branch=main#d71398f4c4991c3b1348cc7243b9ecaded9affc0" }
 
 [[package]]
 name = "requests"
