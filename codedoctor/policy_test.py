@@ -147,7 +147,6 @@ def test_defaults_drop_checkout_settings_and_name_the_consumer(
     module = tmp_path / "policy.py"
     module.with_name("install_defaults.toml").write_text(
         "[tool.ruff.lint.flake8-tidy-imports.banned-api]\n"
-        '"pathlib.Path.home".msg = "Use userdirs."\n'
         '"os.system".msg = "Use subprocess."\n'
         "[tool.basedpyright]\n"
         'executionEnvironments = [{root = "src"}]\n'

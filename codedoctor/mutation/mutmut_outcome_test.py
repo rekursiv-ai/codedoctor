@@ -16,28 +16,6 @@ from codedoctor.mutation import mutmut_outcome
 
 pytest_plugins = ("pytester",)
 
-_MODULE = """\
-import pytest
-
-
-@pytest.mark.skip(reason="absent")
-def test_skipped():
-    pass
-
-
-def test_passes():
-    pass
-
-
-@pytest.mark.xfail(strict=True)
-def test_expected_to_fail():
-    raise AssertionError
-
-
-def test_fails():
-    raise AssertionError
-"""
-
 
 @pytest.mark.parametrize(
     ("mutant", "selected", "status"),
@@ -49,8 +27,6 @@ def test_fails():
         ("pkg.mod.x_f__mutmut_1", "test_fails", 1),
         ("", "test_skipped", 0),
         ("", "nothing", 5),
-        # Not ``fail``: mutmut's forced-fail run makes every mutated function in
-        # the process raise, this plugin's hooks too while they are mutated.
         ("stats", "test_skipped", 0),
     ],
     ids=[
@@ -71,7 +47,21 @@ def test_only_a_mutant_run_that_ran_no_test_fails(
     selected: str,
     status: int,
 ) -> None:
-    pytester.makepyfile(probe_test=_MODULE)
+    pytester.makepyfile(
+        probe_test=(
+            "import pytest\n\n\n"
+            "@pytest.mark.skip(reason='absent')\n"
+            "def test_skipped():\n"
+            "    pass\n\n\n"
+            "def test_passes():\n"
+            "    pass\n\n\n"
+            "@pytest.mark.xfail(strict=True)\n"
+            "def test_expected_to_fail():\n"
+            "    raise AssertionError\n\n\n"
+            "def test_fails():\n"
+            "    raise AssertionError\n"
+        ),
+    )
     monkeypatch.setenv("MUTANT_UNDER_TEST", mutant)
     # The installed plugins (asyncio, randomly, xdist) are no part of a mutant run's
     # verdict, and their own warnings would land in this session.
@@ -88,27 +78,6 @@ def test_only_a_mutant_run_that_ran_no_test_fails(
     assert result.ret == status, result.outlines
 
 
-_CRASHING_THREAD = """\
-import threading
-
-import pytest
-
-
-def _crash():
-    raise AttributeError("'NoneType' object has no attribute 'run_forever'")
-
-
-# As wesearch's conftest builds a browser pool at module teardown: after ``-x``
-# stops a run, pytest tears it down inside its own ``pytest_sessionfinish``.
-@pytest.fixture(scope="module", autouse=True)
-def pool():
-    yield
-    worker = threading.Thread(target=_crash)
-    worker.start()
-    worker.join()
-"""
-
-
 def test_a_mutant_run_whose_thread_crashed_is_a_kill_not_an_escape(
     pytester: pytest.Pytester,
     monkeypatch: pytest.MonkeyPatch,
@@ -117,9 +86,24 @@ def test_a_mutant_run_whose_thread_crashed_is_a_kill_not_an_escape(
 
     Pytest raised the crash out of ``pytest.main`` at cleanup, under ``-W error``
     as this repository runs, and mutmut files any exception it gets as a
-    harness failure rather than the kill it was.
+    harness failure rather than the kill it was. Wesearch's conftest builds a
+    browser pool at module teardown, which pytest runs inside its own
+    ``pytest_sessionfinish`` after ``-x`` stops a run.
     """
-    pytester.makeconftest(_CRASHING_THREAD)
+    pytester.makeconftest(
+        "import threading\n\n"
+        "import pytest\n\n\n"
+        "def _crash():\n"
+        "    raise AttributeError(\n"
+        "        \"'NoneType' object has no attribute 'run_forever'\",\n"
+        "    )\n\n\n"
+        "@pytest.fixture(scope='module', autouse=True)\n"
+        "def pool():\n"
+        "    yield\n"
+        "    worker = threading.Thread(target=_crash)\n"
+        "    worker.start()\n"
+        "    worker.join()\n",
+    )
     pytester.makepyfile(
         probe_test=(
             "def test_fails_under_the_mutant():\n"
@@ -165,15 +149,11 @@ def _report(when: Literal["setup", "call", "teardown"]) -> pytest.TestReport:
 @pytest.mark.parametrize(
     ("mutant", "phases", "exitstatus", "finished"),
     [
-        # A mutant run whose every test skipped, or that kept none, is a kill.
         (True, ["setup", "teardown"], pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED),
         (True, [], pytest.ExitCode.NO_TESTS_COLLECTED, pytest.ExitCode.TESTS_FAILED),
-        # A test body ran, so pytest's verdict stands.
         (True, ["setup", "call", "teardown"], pytest.ExitCode.OK, pytest.ExitCode.OK),
-        # A failing or interrupted run keeps its own status.
         (True, [], pytest.ExitCode.TESTS_FAILED, pytest.ExitCode.TESTS_FAILED),
         (True, [], pytest.ExitCode.INTERRUPTED, pytest.ExitCode.INTERRUPTED),
-        # Not a mutant run: left as pytest reports it.
         (False, [], pytest.ExitCode.OK, pytest.ExitCode.OK),
         (
             False,
@@ -215,7 +195,6 @@ def test_a_crash_left_at_session_end_fails_only_a_mutant_run(*, mutant: bool) ->
     assert session.exitstatus == (
         pytest.ExitCode.TESTS_FAILED if mutant else pytest.ExitCode.OK
     )
-    # Not a mutant run: pytest still reports the crash as it always has.
     assert len(queued) == (0 if mutant else 1)
 
 
@@ -225,7 +204,6 @@ def test_the_finish_hook_runs_after_pytest_tears_the_last_fixtures_down() -> Non
     Pytest calls a later-registered plugin's hook first, and this one registers
     at configure, ahead of the runner's teardown under ``-x``.
     """
-    # Where ``pytest.hookimpl`` records its options on the function.
     options = cast(
         dict[str, object],
         getattr(mutmut_outcome._Ran.pytest_sessionfinish, "pytest_impl"),  # noqa: B009 -- No typed attribute holds them.
@@ -253,7 +231,6 @@ def test_configure_registers_a_watcher_for_the_run_under_way() -> None:
 
     watcher = config.pluginmanager.registered["mutmut-outcome"]
     assert isinstance(watcher, mutmut_outcome._Ran)
-    # Under mutmut this is a mutant's name; under plain pytest it is empty.
     assert watcher.mutant is ("__mutmut_" in trampoline.get_mutant_under_test())
     assert watcher.any is False
 

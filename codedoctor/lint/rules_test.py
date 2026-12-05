@@ -401,6 +401,8 @@ def test_test_prefix_naming_is_allowed_under_tools_tests(tmp_path: Path) -> None
         "x = Path.home() / '.config'\n",
         'x = os.environ["HOME"]\n',
         'x = os.path.expanduser("~")\n',
+        'x = Path("~/.codex")\n',
+        'x = Path.home() / "Library" / "Application Support"\n',
     ],
 )
 def test_xdg_rederivation_is_reported(tmp_path: Path, body: str) -> None:
@@ -421,9 +423,15 @@ def test_xdg_findings_name_each_rederivation(tmp_path: Path) -> None:
         "y = os.path.expanduser('~'), expanduser('~')\n"
         "z = os.getenv('HOME'), environ.get('HOME'), os.getenv('USER')\n"
         "w = os.environ['HOME'], os.environ['USER'], env['HOME'], environ['HOME']\n"
-        "v = Path.cwd(), other.home()\n"
+        "v = Path.cwd() / '.config', other.home()\n"
+        "u = Path.home() / '.config', Path.home() / 'Library' / 'Caches' / 'x'\n"
+        "t = Path.home() / '.gemini', Path.home() / 'Library' / 'Keychains'\n"
+        "s = Path.home() / '.local' / 'bin', Path.home() / '.local/state',"
+        " Path.home() / d\n"
+        "r = Path('~/.codex'), pathlib.Path('~'), Path(name), Path('a~'), Path()\n"
     )
-    tail = "; go through codedoctor.lib.userdirs"
+    helper = "; go through codedoctor.lib.userdirs"
+    home = "; use Path.home()"
     assert [
         (f.line, f.message)
         for f in _findings(
@@ -432,15 +440,19 @@ def test_xdg_findings_name_each_rederivation(tmp_path: Path) -> None:
             body,
         )
     ] == [
-        (6, f"literal {xdg + ' as a bare non-docstring string'!r}{tail}"),
-        (7, f"Path.home(){tail}"),
-        (8, f"literal {xdg!r}{tail}"),
-        (9, f"expanduser{tail}"),
-        (9, f"expanduser{tail}"),
-        (10, f"$HOME lookup{tail}"),
-        (10, f"$HOME lookup{tail}"),
-        (11, f"$HOME lookup{tail}"),
-        (11, f"$HOME lookup{tail}"),
+        (6, f"literal {xdg + ' as a bare non-docstring string'!r}{helper}"),
+        (8, f"literal {xdg!r}{helper}"),
+        (9, f"expanduser{home}"),
+        (9, f"expanduser{home}"),
+        (10, f"$HOME lookup{home}"),
+        (10, f"$HOME lookup{home}"),
+        (11, f"$HOME lookup{home}"),
+        (11, f"$HOME lookup{home}"),
+        (13, f"Path.home() / '.config'{helper}"),
+        (13, f"Path.home() / 'Library/Caches'{helper}"),
+        (15, f"Path.home() / '.local/state'{helper}"),
+        (16, f"'~' path{home}"),
+        (16, f"'~' path{home}"),
     ]
 
 
@@ -457,8 +469,8 @@ def test_xdg_finding_names_the_configured_helper(tmp_path: Path) -> None:
     assert _messages(
         tmp_path,
         XdgLiteralRule(helper="pkg.dirs"),
-        "x = Path.home()\n",
-    ) == [(1, "Path.home(); go through pkg.dirs")]
+        'x = Path.home() / ".cache"\n',
+    ) == [(1, "Path.home() / '.cache'; go through pkg.dirs")]
 
 
 def test_userdirs_helper_is_clean(tmp_path: Path) -> None:
@@ -10393,10 +10405,10 @@ class Example:
 @pytest.mark.parametrize(
     ("lookup", "expected"),
     [
-        ('os.environ.get("HOME")', "$HOME lookup; go through codedoctor.lib.userdirs"),
-        ('environ.get("HOME")', "$HOME lookup; go through codedoctor.lib.userdirs"),
-        ('os.getenv("HOME")', "$HOME lookup; go through codedoctor.lib.userdirs"),
-        ('getenv("HOME")', "$HOME lookup; go through codedoctor.lib.userdirs"),
+        ('os.environ.get("HOME")', "$HOME lookup; use Path.home()"),
+        ('environ.get("HOME")', "$HOME lookup; use Path.home()"),
+        ('os.getenv("HOME")', "$HOME lookup; use Path.home()"),
+        ('getenv("HOME")', "$HOME lookup; use Path.home()"),
     ],
 )
 def test_home_lookup_spellings_are_reported_exactly(

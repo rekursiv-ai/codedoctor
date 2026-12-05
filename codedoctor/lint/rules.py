@@ -710,10 +710,12 @@ class PytestNamingRule:
 class XdgLiteralRule:
     """Reject re-deriving the userdirs layout (AGENTS.md Per-User Directories).
 
-    One module owns where per-user config, caches, and state live. A path
-    built from ``Path.home()``, ``$HOME``, or an ``XDG_*`` literal drifts from
-    that module. The test fixture that redirects the module cannot redirect
-    it, so tests write into the real home directory.
+    One module owns where per-user config, caches, and state live. A base
+    directory built under ``Path.home()``, or an ``XDG_*`` literal, drifts from
+    that module, and the test fixture that redirects the module cannot redirect
+    it. Another tool's fixed path under the home (``Path.home() / ".gemini"``) is
+    not ours to place, so it is allowed, spelled one way: ``Path.home()``, never
+    ``~`` or ``$HOME``.
     """
 
     name: ClassVar[str] = "xdg-literal"
@@ -723,12 +725,12 @@ class XdgLiteralRule:
     """Module that owns the per-user layout, named in every finding.
 
     Empty disables the rule: a project without such a module has nowhere to
-    send ``Path.home()``, so a finding would demand a dependency it lacks.
+    send a base directory, so a finding would demand a dependency it lacks.
     Set it per project, e.g. ``--set xdg-literal.helper=codedoctor.lib.userdirs``.
     """
 
     def check(self, unit: Unit, /) -> Sequence[Finding]:
-        """Report XDG literals, ``Path.home()``, and ``$HOME`` lookups.
+        """Report XDG literals, base directories under ``Path.home()``, and ``~``.
 
         Docstrings are prose about the layout, not a re-derivation of it, so
         a string that is a statement of its own is skipped.
@@ -743,7 +745,7 @@ class XdgLiteralRule:
         if not self.helper:
             return ()
         if not re.search(
-            _XDG_PREFIX + r"|Path\.home\(|expanduser|\"HOME\"|'HOME'",
+            _XDG_PREFIX + r"|Path\.home\(|expanduser|\"HOME\"|'HOME'|[\"']~",
             unit.source,
         ):
             return ()
@@ -762,14 +764,10 @@ class XdgLiteralRule:
             if isinstance(stmt, ast.Expr)
         }
         return tuple(
-            Finding(
-                path=unit.path,
-                line=node.lineno,
-                rule=self.name,
-                message=f"{reason}; go through {self.helper}",
-            )
+            Finding(path=unit.path, line=node.lineno, rule=self.name, message=message)
             for node in unit.nodes(ast.expr)
-            if id(node) not in docstrings and (reason := _xdg_violation(node))
+            if id(node) not in docstrings
+            and (message := _xdg_violation(node, helper=self.helper))
         )
 
     def fix(self, unit: Unit, /) -> str | None:
@@ -7325,24 +7323,31 @@ def _is_userdirs_path(node: ast.expr | None) -> bool:
     return node is not None and _is_userdirs_call(node)
 
 
-def _xdg_violation(node: ast.expr) -> str:
-    """Name how ``node`` re-derives the userdirs layout, or empty."""
+def _xdg_violation(node: ast.expr, *, helper: str) -> str:
+    """Name how ``node`` re-derives the userdirs layout, and its remedy; or empty."""
+    layout = f"; go through {helper}"
+    home = "; use Path.home()"
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        if _XDG_PREFIX in node.value:
-            return f"literal {node.value!r}"
-        return ""
+        return f"literal {node.value!r}{layout}" if _XDG_PREFIX in node.value else ""
+    if isinstance(node, ast.BinOp):
+        return f"Path.home() / {base!r}{layout}" if (base := _home_base(node)) else ""
     if isinstance(node, ast.Call):
         text = _call_text(node)
-        if text == "Path.home":
-            return "Path.home()"
         if text in ("os.path.expanduser", "expanduser"):
-            return "expanduser"
+            return f"expanduser{home}"
         if text in ("os.environ.get", "environ.get", "os.getenv", "getenv") and (
             node.args
             and isinstance(node.args[0], ast.Constant)
             and node.args[0].value == "HOME"
         ):
-            return "$HOME lookup"
+            return f"$HOME lookup{home}"
+        if (
+            text in ("Path", "pathlib.Path")
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and str(node.args[0].value).startswith("~")
+        ):
+            return f"'~' path{home}"
         return ""
     if (
         isinstance(node, ast.Subscript)
@@ -7350,7 +7355,39 @@ def _xdg_violation(node: ast.expr) -> str:
         and isinstance(node.slice, ast.Constant)
         and node.slice.value == "HOME"
     ):
-        return "$HOME lookup"
+        return f"$HOME lookup{home}"
+    return ""
+
+
+_HOME_BASES: Final = (
+    (".config",),
+    (".cache",),
+    (".local", "share"),
+    (".local", "state"),
+    ("Library", "Application Support"),
+    ("Library", "Caches"),
+    ("AppData", "Local"),
+)
+"""Each base directory userdirs places under the home, by platform."""
+
+
+# Only the join that completes the base directory reports, so a longer chain
+# (``Path.home() / "Library" / "Caches" / "x"``) reports once.
+def _home_base(node: ast.BinOp) -> str:
+    """Return the base directory ``node`` names under ``Path.home()``, or empty."""
+    parts: list[str] = []
+    joined: ast.expr = node
+    while isinstance(joined, ast.BinOp) and isinstance(joined.op, ast.Div):
+        if not isinstance(joined.right, ast.Constant):
+            return ""
+        parts[:0] = str(joined.right.value).split("/")
+        joined = joined.left
+    if not (isinstance(joined, ast.Call) and _call_text(joined) == "Path.home"):
+        return ""
+    last = str(cast(ast.Constant, node.right).value).count("/") + 1
+    for base in _HOME_BASES:
+        if tuple(parts[: len(base)]) == base and len(parts) - last < len(base):
+            return "/".join(base)
     return ""
 
 
