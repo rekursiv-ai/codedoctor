@@ -3166,14 +3166,14 @@ def test_module_side_effects_accepts_declarative_expression_shapes(
 
 
 def test_xdg_rule_reports_home_lookup_forms(tmp_path: Path) -> None:
-    """Both getenv and subscript HOME lookups violate the userdirs rule."""
+    """Both getenv and subscript HOME lookups are told to use ``Path.home()``."""
     unit = _rule_unit(
         tmp_path,
         'import os\na = os.getenv("HOME")\nb = os.environ["HOME"]\n',
     )
     findings = rules.XdgLiteralRule(helper="codedoctor.lib.userdirs").check(unit)
     assert len(findings) == 2
-    assert all("userdirs" in finding.message for finding in findings)
+    assert all("use Path.home()" in finding.message for finding in findings)
 
 
 def test_nested_try_ignores_nested_class_bodies(tmp_path: Path) -> None:

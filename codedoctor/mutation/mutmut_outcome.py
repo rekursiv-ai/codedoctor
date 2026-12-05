@@ -75,12 +75,9 @@ class _Ran:
         self.any = False
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
-        # A skipped test reports setup and teardown only; an xfail one runs.
         if report.when == "call":
             self.any = True
 
-    # Last: after ``-x`` stops a run, pytest's own finish hook tears the last
-    # fixtures down, and a thread one starts can crash there.
     @pytest.hookimpl(trylast=True)
     def pytest_sessionfinish(self, session: _Finished, exitstatus: int) -> None:
         if not self.mutant:
@@ -90,9 +87,6 @@ class _Ran:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
-# This plugin runs in mutmut's own test sessions too, so a read here that could
-# raise would turn a mutant of it into a harness failure, not a verdict.
-# Cleared, pytest's cleanup finds none to raise out of ``pytest.main``.
 def _drained(config: _Stashed) -> bool:
     """Clear the thread crashes pytest queued and has not reported; return if any."""
     try:
@@ -101,8 +95,6 @@ def _drained(config: _Stashed) -> bool:
         # ``-p no:threadexception`` queues none.
         return False
     crashed = bool(crashes)
-    # Not ``clear()``: a mutant setting ``crashes`` to None must fail a test,
-    # not raise here.
     while crashes:
         crashes.pop()
     return crashed

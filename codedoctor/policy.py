@@ -76,8 +76,6 @@ def defaults(
     ruff["target-version"] = "py" + python_version.replace(".", "")
     lint = table(ruff, key="lint")
     table(lint, key="isort")["known-first-party"] = [name.replace("-", "_")]
-    banned = table(table(lint, key="flake8-tidy-imports"), key="banned-api")
-    banned.pop("pathlib.Path.home", None)
     based = table(result, key="basedpyright")
     based.pop("executionEnvironments", None)
     based.pop("stubPath", None)
