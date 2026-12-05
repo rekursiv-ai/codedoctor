@@ -849,6 +849,10 @@ back(id, depth, kind, name, file_path) AS (
     -- Pillow's `draw.text(...)` to the repo's sole `text` method, putting
     -- thumbnail scripts in a Hubitat exporter's changeset. The receiver's type
     -- is unknown there, so the caller must import the method's module.
+    -- Or the target is a METHOD, however resolved: a method is reached through
+    -- an instance, and CodeGraph bound trm2's bare `wait()` and `proc.wait()`
+    -- (exact-match) to the only `wait` in the tree, a test fake's. A caller
+    -- that never imports the class's module cannot be holding one.
     --
     -- `all_modules` maps `file_path -> dotted module`, built in Python rather
     -- than derived here: SQL `replace(path, '.py', '')` strips that substring
@@ -872,6 +876,7 @@ back(id, depth, kind, name, file_path) AS (
       OR (COALESCE((SELECT n FROM temp.oanycount WHERE name = back.name),
                    (SELECT n FROM derived.anycount WHERE name = back.name)) < 2
           AND ((substr(back.name, 1, 1) != '_'
+                AND back.kind != 'method'
                 AND COALESCE(json_extract(edges.metadata, '$.resolvedBy'), '')
                     != 'instance-method')
                -- `from pkg import mod` records only `pkg`.
@@ -901,6 +906,7 @@ back(id, depth, kind, name, file_path) AS (
       OR (COALESCE((SELECT n FROM temp.oanycount WHERE name = back.name),
                    (SELECT n FROM derived.anycount WHERE name = back.name)) < 2
           AND ((substr(back.name, 1, 1) != '_'
+                AND back.kind != 'method'
                 AND COALESCE(json_extract(edges.metadata, '$.resolvedBy'), '')
                     != 'instance-method')
                OR EXISTS (

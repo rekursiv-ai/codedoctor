@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final, NoReturn, cast
 
 import argparse
+import json
 import os
 import re
 import sqlite3
@@ -906,6 +907,48 @@ def test_a_unique_private_name_still_needs_an_import(tmp_path: Path) -> None:
     assert "stranger_test.py::test_s" not in selected
     assert "direct_test.py::test_d" in selected
     assert "package_test.py::test_p" in selected
+
+
+@pytest.mark.parametrize("resolved", ["exact-match", "function-ref"])
+def test_a_unique_method_still_needs_an_import(tmp_path: Path, resolved: str) -> None:
+    """A test fake's ``wait`` must not capture every ``proc.wait()`` in the tree.
+
+    CodeGraph bound trm2's ``wait()`` calls, exact-match, to the only ``wait``
+    method in the repository, a Chromecast fake in a Zigbee test, so every
+    change to that test re-checked trm2. A method is reached through an
+    instance, and only an importer of the class's module can hold one.
+    """
+    metadata = json.dumps(
+        {"confidence": 0.9, "resolvedBy": resolved, "refName": "wait"},
+    )
+    database = _graph(
+        tmp_path / "backbone.db",
+        nodes=[
+            ("n:wait", "method", "wait", "pkg/fakes.py", 1),
+            ("n:helper", "function", "helper", "pkg/fakes.py", 20),
+            ("n:stranger", "function", "test_s", "stranger_test.py", 1),
+            ("n:direct", "function", "test_d", "direct_test.py", 1),
+            ("imp:direct", "import", "pkg.fakes", "direct_test.py", 11),
+            ("n:caller", "function", "test_c", "caller_test.py", 1),
+        ],
+    )
+    connection = _fixture_db(database)
+    connection.executemany(
+        "INSERT INTO edges VALUES (?, ?, 'calls', ?)",
+        [
+            ("n:stranger", "n:wait", metadata),
+            ("n:direct", "n:wait", metadata),
+            ("n:caller", "n:helper", metadata),
+        ],
+    )
+    connection.commit()
+    connection.close()
+
+    selected = harvest(database, changed=["pkg/fakes.py"], depth=1, emit="nodeids")
+
+    assert "stranger_test.py::test_s" not in selected
+    assert "direct_test.py::test_d" in selected
+    assert "caller_test.py::test_c" in selected
 
 
 @pytest.mark.parametrize("layer", ["backbone", "overlay"])
