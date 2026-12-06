@@ -9,9 +9,12 @@ from typing import TYPE_CHECKING, cast
 
 import ast
 import importlib
+import inspect
 import os
 import runpy
 import sys
+import tempfile
+import time
 import tokenize
 
 from mutmut import (
@@ -22,6 +25,7 @@ from mutmut.mutation import file_mutation
 from mutmut.mutation.data import SourceFileMutationData
 from mutmut.mutation.diff_apply import read_mutant_function
 from mutmut.mutation.pragma_handling import get_ignored_lines
+from mutmut.runners.harness import PytestRunner
 from mutmut.state import state
 
 import libcst as cst
@@ -34,6 +38,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from mutmut.mutation.file_mutation import MutatedFile
+
+
+pytest_plugins = ("pytester",)
 
 
 @pytest.fixture(autouse=True)
@@ -69,6 +76,7 @@ def adapter_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
         "setup_source_paths",
         mutmut_adapter._NATIVE_SETUP_PATHS,
     )
+    monkeypatch.setattr(PytestRunner, "execute_pytest", PytestRunner.execute_pytest)
     mutmut_adapter.activate()
     yield
     configuration.reset_config()
@@ -305,6 +313,119 @@ def test_adapter_activation_is_idempotent() -> None:
     assert file_mutation.create_mutations is before
 
 
+def test_activation_installs_each_hook_under_its_own_name_over_its_native() -> None:
+    installed = {
+        "setup_source_paths": (
+            mutmut_main.setup_source_paths,  # pyright: ignore[reportPrivateImportUsage] -- Native CLI's imported alias is the patch site checked.
+            mutmut_adapter._setup_source_paths,
+            None,
+        ),
+        "compute_function_hashes": (
+            file_mutation.compute_function_hashes,
+            mutmut_adapter._function_hashes,
+            mutmut_adapter._NATIVE_HASHES,
+        ),
+        "create_mutants_for_file": (
+            mutmut_main.create_mutants_for_file,
+            mutmut_adapter._create_mutants_for_file,
+            mutmut_adapter._NATIVE_CREATE_FILE,
+        ),
+        "execute_pytest": (
+            PytestRunner.execute_pytest,
+            mutmut_adapter._execute_pytest,
+            mutmut_adapter._NATIVE_EXECUTE,
+        ),
+    }
+
+    for native_name, (active, hook, native) in installed.items():
+        assert active is hook, native_name
+        # The natives' names carry no leading underscore.
+        assert hook.__name__.startswith("_"), native_name
+        if native is not None:
+            assert inspect.unwrap(active) is native, native_name
+
+
+def test_each_run_names_a_fresh_basetemp_under_the_temp_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pytest wipes an explicit basetemp, and a snapshot's children run side by side."""
+    ran: list[tuple[list[str], dict[str, object]]] = []
+
+    def native(runner: object, params: list[str], /, **kwargs: object) -> int:
+        del runner
+        ran.append((params, kwargs))
+        return 7
+
+    monkeypatch.setattr(mutmut_adapter, "_NATIVE_EXECUTE", native)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    runner = cast(PytestRunner, object())
+
+    codes = [
+        mutmut_adapter._execute_pytest(runner, ["-x", "t_test.py"], plugins=[]),
+        mutmut_adapter._execute_pytest(runner, ["-x", "t_test.py"]),
+    ]
+
+    assert codes == [7, 7]
+    assert [kwargs for _, kwargs in ran] == [{"plugins": []}, {}]
+    basetemps: list[Path] = []
+    for params, _ in ran:
+        *kept, basetemp = params
+        assert kept == ["-x", "t_test.py"]
+        path = Path(basetemp.removeprefix("--basetemp="))
+        assert basetemp.startswith("--basetemp=")
+        assert (path.parent, path.is_dir()) == (tmp_path, True)
+        assert path.name.startswith("basetemp-")
+        basetemps.append(path)
+    assert basetemps[0] != basetemps[1]
+
+
+def test_a_run_leaves_the_shared_temp_root_to_its_owners(
+    monkeypatch: pytest.MonkeyPatch,
+    pytester: pytest.Pytester,
+) -> None:
+    """Measured: a mutant of the claim's sweep crashed every mutant run's setup.
+
+    The rootdir conftest's basetemp plugin claimed under the shared temp root, and
+    swept that root first, through the very code under mutation: before any test
+    ran, a mutant raised (filed "suspicious", never decided) or deleted other
+    runs' directories. ``pytester`` restores the modules the inner run imports.
+    """
+    tmp_path = pytester.path
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.mutmut]\nsource_paths = ["mod.py"]\n',
+    )
+    configuration.reset_config()
+    shared = tmp_path / "shared"
+    abandoned = shared / "abandoned"
+    abandoned.mkdir(parents=True)
+    old = time.time() - 2 * 86_400
+    os.utime(abandoned, (old, old))
+    rootdir = tmp_path / "mutants"
+    rootdir.mkdir()
+    (rootdir / "pytest.ini").write_text(f"[pytest]\npytest_temp_root = {shared}\n")
+    (rootdir / "conftest.py").write_text(
+        'pytest_plugins = ("codedoctor.lib.testing.basetemp",)\n',
+    )
+    (rootdir / "probe_test.py").write_text(
+        "from pathlib import Path\n\n\n"
+        "def test_where(tmp_path):\n"
+        "    Path(__file__).with_name('basetemp').write_text(str(tmp_path.parent))\n",
+    )
+    runner = PytestRunner()
+    monkeypatch.chdir(rootdir)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    claimed = tmp_path / "tmp"
+    claimed.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(claimed))
+
+    assert runner.execute_pytest(["-q", "-p", "no:cacheprovider", "probe_test.py"]) == 0
+
+    assert abandoned.is_dir()
+    basetemp = Path((rootdir / "basetemp").read_text())
+    assert (basetemp.parent, basetemp.name[:9]) == (claimed, "basetemp-")
+
+
 @pytest.mark.parametrize("change", ["annotation", "implementation", "previously-empty"])
 def test_policy_cache_invalidates_before_native_mtime_reuse(
     change: str,
@@ -470,6 +591,7 @@ def test_reimport_preserves_native_generator_references() -> None:
     assert copied["_NATIVE_HASHES"] is mutmut_adapter._NATIVE_HASHES
     assert copied["_NATIVE_CREATE_FILE"] is mutmut_adapter._NATIVE_CREATE_FILE
     assert copied["_NATIVE_SETUP_PATHS"] is mutmut_adapter._NATIVE_SETUP_PATHS
+    assert copied["_NATIVE_EXECUTE"] is mutmut_adapter._NATIVE_EXECUTE
 
 
 def test_bootstrap_imports_generated_module_and_records_mutant_hits(
