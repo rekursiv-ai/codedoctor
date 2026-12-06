@@ -1,4 +1,8 @@
-"""Filter selective mutation policies before native mutmut assigns candidate IDs."""
+"""Filter selective mutation policies before native mutmut assigns candidate IDs.
+
+It also gives each pytest run of native mutmut a basetemp of its own, under the temp
+root the harness points inside the claim it removes.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +13,7 @@ from functools import wraps
 from io import StringIO
 from pathlib import Path
 from string import Formatter
-from typing import TYPE_CHECKING, Final, TypeGuard, cast, override
+from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, cast, override
 
 import ast
 import hashlib
@@ -17,6 +21,7 @@ import inspect
 import os
 import re
 import sys
+import tempfile
 import tokenize
 
 from libcst.metadata import PositionProvider
@@ -32,6 +37,7 @@ from mutmut.mutation.pragma_handling import (
     get_ignored_lines,
 )
 from mutmut.mutation.trampoline_templates import mangle_function_name
+from mutmut.runners.harness import PytestRunner
 from mutmut.utils.file_utils import setup_source_paths
 
 import libcst as cst
@@ -56,18 +62,37 @@ _NATIVE_CREATE_FILE = cast(
     inspect.unwrap(mutmut_main.create_mutants_for_file),
 )
 _NATIVE_SETUP_PATHS = setup_source_paths
+
+
+class _Execute(Protocol):
+    """Native ``PytestRunner.execute_pytest``: one pytest run in this process."""
+
+    def __call__(
+        self,
+        runner: PytestRunner,
+        params: list[str],
+        /,
+        **kwargs: object,
+    ) -> int: ...
+
+
+_NATIVE_EXECUTE = cast(_Execute, inspect.unwrap(PytestRunner.execute_pytest))
 _LABELS = frozenset({"diagnostic-text", "case-insensitive", "truthiness"})
 
 
 def activate() -> None:
     """Install the source-local policy and cache adapters in native mutmut."""
-    wraps(_NATIVE_HASHES, assigned=(), updated=())(_function_hashes)
-    wraps(_NATIVE_CREATE_FILE, assigned=(), updated=())(_create_mutants_for_file)
+    # Only ``__wrapped__``, for a re-import to find the native: each hook keeps its
+    # own name, and the natives carry no attributes to copy.
+    wraps(_NATIVE_HASHES, assigned=())(_function_hashes)
+    wraps(_NATIVE_CREATE_FILE, assigned=())(_create_mutants_for_file)
     mutmut_main.setup_source_paths = _setup_source_paths  # ty: ignore[invalid-assignment] -- Native module-function replacement is this adapter's extension seam.  # pyright: ignore[reportPrivateImportUsage] -- Native CLI's imported alias is the required patch site.
     file_mutation.create_mutations = create_mutations  # ty: ignore[invalid-assignment] -- Native module-function replacement is this adapter's extension seam.
     file_mutation.compute_function_hashes = _function_hashes  # ty: ignore[invalid-assignment] -- Native module-function replacement is this adapter's extension seam.
     file_mutation._compute_mutated_function_hashes = _cache_hashes  # ty: ignore[invalid-assignment] -- Native module-function replacement is this adapter's extension seam.  # noqa: SLF001 -- Native cache hook must retain hashes for empty owners.
     mutmut_main.create_mutants_for_file = _create_mutants_for_file  # ty: ignore[invalid-assignment] -- Native module-function replacement is this adapter's extension seam.
+    wraps(_NATIVE_EXECUTE, assigned=())(_execute_pytest)
+    cast(_Runners, PytestRunner).execute_pytest = _execute_pytest
 
 
 def mutate_file_contents(
@@ -600,6 +625,18 @@ def _setup_source_paths() -> None:
         name = name.rpartition(".")[0]
 
 
+# Without its own basetemp, a rootdir conftest's basetemp plugin claims one under the
+# shared temp root, first sweeping that root through the claim code a mutant may have
+# changed: before any test, the mutant raised (filed "suspicious") or deleted other
+# runs' directories. A directory per run: pytest wipes an explicit basetemp, and a
+# snapshot's children run side by side. The harness points the temp root inside the
+# claim it removes (``mutated._mutmut_env``).
+def _execute_pytest(runner: PytestRunner, params: list[str], **kwargs: object) -> int:
+    """Run native pytest with a fresh basetemp under the temp root."""
+    basetemp = tempfile.mkdtemp(prefix="basetemp-")
+    return _NATIVE_EXECUTE(runner, [*params, f"--basetemp={basetemp}"], **kwargs)
+
+
 def _create_mutants_for_file(filename: Path, output_path: Path) -> FileMutationResult:
     data = SourceFileMutationData(path=filename)
     data.load()
@@ -610,3 +647,9 @@ def _create_mutants_for_file(filename: Path, output_path: Path) -> FileMutationR
             pass
         os.utime(output_path, (filename.stat().st_atime, filename.stat().st_mtime))
     return _NATIVE_CREATE_FILE(filename, output_path)
+
+
+class _Runners(Protocol):
+    """Native ``PytestRunner``, as the adapter replaces its one pytest run."""
+
+    execute_pytest: _Execute

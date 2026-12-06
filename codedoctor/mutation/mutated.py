@@ -1022,7 +1022,7 @@ def _mutate(
             *selectors,
         ],
         cwd=snapshot,
-        env=fork_safe_env(single_threaded_env(os.environ)),
+        env=_mutmut_env(snapshot),
         timeout_sec=timeout_sec,
     )
     if completed.returncode:
@@ -1192,9 +1192,19 @@ def _retry_inconclusive(
                     *names,
                 ],
                 cwd=snapshot,
-                env=fork_safe_env(single_threaded_env(os.environ)),
+                env=_mutmut_env(snapshot),
                 timeout_sec=timeout_sec,
             )
+
+
+# Temp files, each pytest run's basetemp among them (``mutmut_adapter``), go inside the
+# claim around the snapshot, which goes whole however a run ends, and beside no
+# project: a test whose code walks up from its tmp_path must not find the snapshot's.
+def _mutmut_env(snapshot: Path) -> dict[str, str]:
+    """Return the environment mutmut runs in for ``snapshot``."""
+    temp = snapshot.parent / "tmp"
+    temp.mkdir(exist_ok=True)
+    return {**fork_safe_env(single_threaded_env(os.environ)), "TMPDIR": str(temp)}
 
 
 # Its own session, so a run past its limit is killed with every worker it

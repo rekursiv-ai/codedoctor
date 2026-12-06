@@ -3953,8 +3953,12 @@ def test_mutmut_retries_segfaulted_and_unrun_mutants_once(
     )
 
     assert len(run_calls) == 2
-    single = fork_safe_env(single_threaded_env(os.environ))
+    single = {
+        **fork_safe_env(single_threaded_env(os.environ)),
+        "TMPDIR": str(snapshot.parent / "tmp"),
+    }
     assert [call[1]["env"] for call in run_calls] == [single, single]
+    assert (snapshot.parent / "tmp").is_dir()
     assert [call[1]["timeout_sec"] for call in run_calls] == [7.0, 7.0]
     assert run_calls[1][0][0] == [
         sys.executable,
@@ -4073,9 +4077,48 @@ def test_a_mutmut_crash_reports_the_tail_of_its_output(
     ]
     assert run_calls[-1][1] == {
         "cwd": tmp_path / "snapshot",
-        "env": fork_safe_env(single_threaded_env(os.environ)),
+        "env": {
+            **fork_safe_env(single_threaded_env(os.environ)),
+            "TMPDIR": str(tmp_path / "tmp"),
+        },
         "timeout_sec": None,
     }
+
+
+def test_a_shard_s_named_tests_replace_its_paired_tests(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A negative scope names the tests; pairing must not swap them out."""
+    copied: list[object] = []
+
+    def copy_snapshot(*_args: object, **kwargs: object) -> None:
+        copied.append(kwargs["tests"])
+
+    def paired_tests(*_args: object, **_kwargs: object) -> object:
+        return ("pkg/mod_test.py",)
+
+    def run(*_args: object, **_kwargs: object) -> object:
+        return subprocess.CompletedProcess([], 3, "", "")
+
+    monkeypatch.setattr(mutated, "copy_snapshot", copy_snapshot)
+    monkeypatch.setattr(mutated, "_paired_tests", paired_tests)
+    monkeypatch.setattr(mutated, "_run_mutmut", run)
+
+    mutated._mutate(
+        tmp_path,
+        shard=Shard(
+            source="pkg/mod.py",
+            filters=("pkg.mod.x_f__mutmut_*",),
+            tests=("pkg/named_test.py",),
+        ),
+        snapshot=tmp_path / "snapshot",
+        template=tmp_path,
+        workers=1,
+        timeout_sec=None,
+    )
+
+    assert copied == [("pkg/named_test.py",)]
 
 
 def test_the_snapshot_mutates_only_the_selected_functions(tmp_path: Path) -> None:
@@ -4522,7 +4565,10 @@ def test_shard_runs_real_snapshot_and_collection_around_the_process_boundary(
             "pkg.mod.x_f__mutmut_1",
         ],
         snapshot,
-        fork_safe_env(single_threaded_env(os.environ)),
+        {
+            **fork_safe_env(single_threaded_env(os.environ)),
+            "TMPDIR": str(tmp_path / "tmp"),
+        },
         7.0,
     )
 
@@ -5521,6 +5567,7 @@ def test_remainder_accepts_fingerprinted_test_nodeids(tmp_path: Path) -> None:
 def test_empty_remainder_does_not_launch_a_whole_function(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     root, spec = _remainder_fixture(tmp_path)
     spec["remainder"]["mutants"] = []
@@ -5544,6 +5591,7 @@ def test_empty_remainder_does_not_launch_a_whole_function(
     assert mutated.main() == 0
 
     assert run_calls == []
+    assert "[mutated] 1/1 pkg/mod.py: 0 checked\n" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
