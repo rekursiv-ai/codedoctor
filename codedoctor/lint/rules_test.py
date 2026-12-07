@@ -518,7 +518,8 @@ def test_rekursiv_and_vendor_namespaces_are_clean(tmp_path: Path) -> None:
         'b = cache_dir() / "uv"\n'
         'c = userdirs.config_dir() / "goa-1.0"\n'
         'd = config_dir() / "Google" / "Chrome"\n'
-        'e = config_dir() / "google-chrome"\n',
+        'e = config_dir() / "google-chrome"\n'
+        'f = data_dir() / "kiro-cli"\n',
     )
 
 
