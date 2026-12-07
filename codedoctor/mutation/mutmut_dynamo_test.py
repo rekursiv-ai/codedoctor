@@ -1,14 +1,17 @@
 """Tests for the Dynamo-traceable trampoline plugin.
 
 Skipped where torch is absent: the plugin exists for projects that compile with
-it, and one without it has nothing for Dynamo to trace.
+it, and one without it has nothing for Dynamo to trace. No test here traces: a
+trace costs seconds, so what a real one does is recorded in ``testdata``.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from importlib import util
+from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Final, cast
 
 import os
 import sys
@@ -16,18 +19,25 @@ import sys
 from mutmut import configuration
 from mutmut.mutation import trampoline
 from mutmut.mutation.file_mutation import mutate_file_contents
+from treekle import json_loads
 
 import pytest
 
 from codedoctor.mutation import mutmut_dynamo
 
 
+_CWD: Final[Path] = Path(__file__).resolve().parent
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
-    from pathlib import Path
 
-    import torch
 
+TRACE: Final = _CWD / "testdata" / "dynamo_stats_trace.json"
+"""What a stats-phase trampoline saw under a real ``fullgraph`` trace, then eagerly.
+
+Recorded from ``torch.compile(shift, fullgraph=True, backend="eager")`` with the
+plugin installed and its compile check reading ``torch.compiler.is_compiling``.
+"""
 
 pytestmark = pytest.mark.skipif(
     util.find_spec("torch") is None,
@@ -43,11 +53,8 @@ def stats_phase(
     """Yield a mutated module whose trampolines record, as the stats phase runs it.
 
     A trampoline hit reads mutmut's config from the cwd, so the module's project is
-    the cwd. Dynamo's caches are cleared after, so no compiled frame reaches the
-    next test.
+    the cwd.
     """
-    from torch import _dynamo  # noqa: PLC0415 -- optional; see the module docstring.
-
     source = tmp_path / "mod.py"
     source.write_text("def shift(x):\n    return x + 1\n")
     (tmp_path / "pyproject.toml").write_text('[tool.mutmut]\nsource_paths = ["."]\n')
@@ -64,29 +71,68 @@ def stats_phase(
     module = ModuleType("pkg.mod")
     exec(compile(code, str(source), "exec"), module.__dict__)  # noqa: S102 -- mutmut's own output, as its snapshot imports it.
     yield module
-    _dynamo.reset()
     configuration.reset_config()
 
 
-def test_a_fullgraph_compile_traces_a_trampoline_while_stats_are_collected(
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Phase:
+    """What a stats-phase trampoline saw over one phase of calls.
+
+    Attributes:
+      is_compiling: Each answer the plugin's compile check gave, in order.
+      lookups: Each active mutant the trampoline read, in order.
+      hits: Each function the stats bookkeeping recorded, in order.
+
+    """
+
+    is_compiling: list[bool] = field(default_factory=list)
+    lookups: list[str] = field(default_factory=list)
+    hits: list[str] = field(default_factory=list)
+
+
+def test_a_trampoline_replays_the_recorded_dynamo_trace(
     stats_phase: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from torch import _dynamo  # noqa: PLC0415 -- optional; see the module docstring.
-    from torch._dynamo.exc import Unsupported  # noqa: PLC0415 -- optional; see the module docstring.
+    """Replay what a real ``fullgraph`` trace and an eager call showed the trampoline.
 
-    import torch  # noqa: PLC0415 -- optional; see the module docstring.
+    While Dynamo traces, the lookup reads no mutant and the bookkeeping, a
+    ``ContextVar`` Dynamo cannot trace, records nothing; the eager call after
+    reads ``stats`` and records the hit.
+    """
+    recorded = json_loads(TRACE.read_text(), dict[str, Phase])
+    answers = iter(
+        [answer for phase in recorded.values() for answer in phase.is_compiling],
+    )
+    seen = Phase()
 
-    shift = cast("Callable[[torch.Tensor], torch.Tensor]", stats_phase.shift)
+    def is_compiling() -> bool:
+        value = next(answers)
+        seen.is_compiling.append(value)
+        return value
 
-    # Without the plugin, mutmut's bookkeeping is what Dynamo cannot trace.
-    with pytest.raises(Unsupported):
-        torch.compile(shift, fullgraph=True, backend="eager")(torch.ones(2))
-    _dynamo.reset()
+    def record(name: str, caller: str | None = None) -> None:
+        del caller
+        seen.hits.append(name)
+
+    monkeypatch.setattr(mutmut_dynamo, "_is_compiling", [is_compiling])
+    monkeypatch.setattr(trampoline, "record_trampoline_hit", record)
     mutmut_dynamo.pytest_configure()
+    lookup = trampoline.get_mutant_under_test
 
-    assert torch.compile(shift, fullgraph=True, backend="eager")(
-        torch.ones(2),
-    ).tolist() == [2.0, 2.0]
+    def recorded_lookup() -> str:
+        name = lookup()
+        seen.lookups.append(name)
+        return name
+
+    monkeypatch.setattr(trampoline, "get_mutant_under_test", recorded_lookup)
+    shift = cast("Callable[[int], int]", stats_phase.shift)
+    for name, phase in recorded.items():
+        for _ in phase.lookups:
+            assert shift(1) == 2
+        assert seen == phase, name
+        for part in (seen.is_compiling, seen.lookups, seen.hits):
+            part.clear()
 
 
 def test_a_patched_is_compiling_does_not_hide_stats(
