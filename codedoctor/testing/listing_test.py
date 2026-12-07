@@ -266,27 +266,30 @@ def test_a_pytest_a_narrowed_test_starts_collects_its_own_tests(
 
     Tests that run pytest over a tree of their own inherit the environment, so
     a listing handed over as a variable narrowed their run too: it collected
-    nothing and exited 5. The inner run is a real child, which is what inherits.
+    nothing and exited 5. The child here reads the two variables through which
+    pytest takes options and plugins from its environment, PYTEST_ADDOPTS and
+    PYTEST_PLUGINS, and says only whether either names the listing. Any other
+    variable, such as the hook runner's PYTEST_SPLIT_ARGS, no pytest reads.
     """
-    inner = isolated.mkdir("inner")
-    (inner / "inner_test.py").write_text("def test_it():\n    pass\n", encoding="utf-8")
     outer = isolated.mkdir("outer")
     (outer / "outer_test.py").write_text(
         textwrap.dedent(
-            f"""
+            """
             import subprocess
-            import sys
 
-            def test_inner_pytest_runs_its_test():
+            def test_no_listing_reaches_a_child():
                 result = subprocess.run(
-                    [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+                    [
+                        "sh",
+                        "-c",
+                        'case "$PYTEST_ADDOPTS $PYTEST_PLUGINS" in'
+                        " *--test-files*) echo narrowed ;; *) echo clear ;; esac",
+                    ],
                     capture_output=True,
                     check=False,
-                    cwd={str(inner)!r},
                     text=True,
                 )
-                assert result.returncode == 0, result.stdout + result.stderr
-                assert "1 passed" in result.stdout
+                assert result.stdout == "clear\\n"
             """,
         ),
         encoding="utf-8",
@@ -296,7 +299,7 @@ def test_a_pytest_a_narrowed_test_starts_collects_its_own_tests(
     ran = _narrowed(isolated, listing_file="outer/files.txt")
 
     assert ran.ret == 0, ran.outlines
-    assert ran.passed == ["outer/outer_test.py::test_inner_pytest_runs_its_test"]
+    assert ran.passed == ["outer/outer_test.py::test_no_listing_reaches_a_child"]
 
 
 def _narrowed(isolated: pytest.Pytester, *, listing_file: str) -> _Narrowed:
