@@ -80,26 +80,9 @@ import textwrap
 import tokenize
 import tomllib
 
-from libcst import ClassDef, FunctionDef
-from mutmut import configuration
-from mutmut.configuration import config, reset_config
-from mutmut.mutation.data import MutantLineSpans, SourceFileMutationData
-from mutmut.mutation.diff_apply import (
-    get_diff_for_mutant,
-    read_functions_from_index,
-    read_mutant_function,
-    read_original_function,
-)
-from mutmut.mutation.trampoline_templates import (
-    CLASS_NAME_SEPARATOR,
-    mangle_function_name,
-)
-from mutmut.stats import status_by_exit_code
-from mutmut.utils.format_utils import get_mutant_name
 from tomlkit.items import Table
 from treekle import ReadError, from_plain, json_loads
 
-import libcst as cst
 import tomlkit
 
 from codedoctor.affected.affected import harvest
@@ -114,6 +97,23 @@ _THIS: Final[Path] = Path(__file__).resolve()
 _CWD: Final[Path] = _THIS.parent
 
 if TYPE_CHECKING:
+    from mutmut import configuration
+    from mutmut.configuration import config, reset_config
+    from mutmut.mutation.data import MutantLineSpans, SourceFileMutationData
+    from mutmut.mutation.diff_apply import (
+        get_diff_for_mutant,
+        read_functions_from_index,
+        read_mutant_function,
+        read_original_function,
+    )
+    from mutmut.mutation.trampoline_templates import (
+        CLASS_NAME_SEPARATOR,
+        mangle_function_name,
+    )
+    from mutmut.stats import status_by_exit_code
+    from mutmut.utils.format_utils import get_mutant_name
+
+    import libcst as cst
     import numpy as np
 
     from codedoctor.mutation import mutmut_adapter
@@ -123,6 +123,42 @@ else:
     # Native CLI imports read cwd configuration before argument parsing.
     mutmut_adapter = lazy_import("codedoctor.mutation.mutmut_adapter")
     np = lazy_import("numpy")
+    # Mutmut and libcst take ~260ms, most of a bad command line's run.
+    configuration = lazy_import("mutmut.configuration")
+    config = lazy_import("mutmut.configuration", "config")
+    reset_config = lazy_import("mutmut.configuration", "reset_config")
+    MutantLineSpans = lazy_import("mutmut.mutation.data", "MutantLineSpans")
+    SourceFileMutationData = lazy_import(
+        "mutmut.mutation.data",
+        "SourceFileMutationData",
+    )
+    get_diff_for_mutant = lazy_import(
+        "mutmut.mutation.diff_apply",
+        "get_diff_for_mutant",
+    )
+    read_functions_from_index = lazy_import(
+        "mutmut.mutation.diff_apply",
+        "read_functions_from_index",
+    )
+    read_mutant_function = lazy_import(
+        "mutmut.mutation.diff_apply",
+        "read_mutant_function",
+    )
+    read_original_function = lazy_import(
+        "mutmut.mutation.diff_apply",
+        "read_original_function",
+    )
+    CLASS_NAME_SEPARATOR = lazy_import(
+        "mutmut.mutation.trampoline_templates",
+        "CLASS_NAME_SEPARATOR",
+    )
+    mangle_function_name = lazy_import(
+        "mutmut.mutation.trampoline_templates",
+        "mangle_function_name",
+    )
+    status_by_exit_code = lazy_import("mutmut.stats", "status_by_exit_code")
+    get_mutant_name = lazy_import("mutmut.utils.format_utils", "get_mutant_name")
+    cst = lazy_import("libcst")
 
 
 _DESCRIPTION: Final = (__doc__ or "").strip()
@@ -2168,9 +2204,9 @@ def _mutable_function_names(path: Path, *, source: str) -> set[str]:
     functions = {mutation.contained_by_top_level_function for mutation in mutations}
     names: set[str] = set()
     for statement in module.body:
-        if isinstance(statement, FunctionDef) and statement in functions:
+        if isinstance(statement, cst.FunctionDef) and statement in functions:
             names.add(_mutant_function_name(path, name=statement.name.value))
-        elif isinstance(statement, ClassDef):
+        elif isinstance(statement, cst.ClassDef):
             names.update(
                 _mutant_function_name(
                     path,
@@ -2178,7 +2214,7 @@ def _mutable_function_names(path: Path, *, source: str) -> set[str]:
                     class_name=statement.name.value,
                 )
                 for member in statement.body.children
-                if isinstance(member, FunctionDef) and member in functions
+                if isinstance(member, cst.FunctionDef) and member in functions
             )
     return names
 
