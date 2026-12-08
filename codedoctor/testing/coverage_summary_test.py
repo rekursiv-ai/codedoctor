@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import gc
-
 from coverage.exceptions import DataError
 
 import coverage
@@ -121,12 +119,15 @@ def test_the_data_file_is_closed_when_the_summary_returns(
     monkeypatch: pytest.MonkeyPatch,
     fail_under: int,
 ) -> None:
-    """An open ``.coverage`` outlives the gate and fails a later test on gc."""
+    """An open ``.coverage`` outlives the gate and fails a later test on gc.
+
+    No collection: a connection freed by reference counting warns here, and
+    one kept in a reference cycle would warn in whichever test collects it.
+    """
     data = _measure(tmp_path, fail_under=fail_under, measured={"pkg/low.py": (10, 5)})
     monkeypatch.chdir(tmp_path)
 
     coverage_summary.shortfall(["pkg/low.py"], data=data)
-    gc.collect()
 
 
 @pytest.mark.filterwarnings("error::ResourceWarning")
@@ -141,7 +142,6 @@ def test_an_unreadable_data_file_fails_and_leaves_nothing_open(
 
     with pytest.raises(DataError):
         coverage_summary.shortfall(["a.py"], data=data)
-    gc.collect()
 
 
 if __name__ == "__main__":

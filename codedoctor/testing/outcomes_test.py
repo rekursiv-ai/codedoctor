@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
+from _pytest.unraisableexception import gc_collect_iterations_key
+
 import coverage
 import pytest
 
@@ -27,6 +29,9 @@ def test_collection_records_the_final_selected_nodeids(
     # Collection loads every installed plugin; pytest-asyncio warns unless set.
     pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
     items = pytester.getitems("def test_a(): pass\ndef test_b(): pass\n")
+    # As pytester's own inline runs do: unconfigured, the inner config's
+    # unraisable plugin runs two full collections over this process's heap.
+    items[0].config.stash[gc_collect_iterations_key] = 0
     nodeids = [item.nodeid for item in items]
     if distributed:
         recorder.pytest_xdist_node_collection_finished(nodeids)
