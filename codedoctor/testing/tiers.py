@@ -83,7 +83,6 @@ TIERS: Final = {
             markers=("integration",),
             allow_empty=True,
             requires="pg_config",
-            extra=("--dist=loadgroup",),
         ),
     )
 }
