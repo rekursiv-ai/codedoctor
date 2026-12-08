@@ -17,6 +17,7 @@ import tempfile
 import time
 import tokenize
 
+from _pytest.unraisableexception import gc_collect_iterations_key
 from mutmut import (
     __main__ as mutmut_main,
     configuration,
@@ -419,7 +420,13 @@ def test_a_run_leaves_the_shared_temp_root_to_its_owners(
     claimed.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(claimed))
 
-    assert runner.execute_pytest(["-q", "-p", "no:cacheprovider", "probe_test.py"]) == 0
+    assert (
+        runner.execute_pytest(
+            ["-q", "-p", "no:cacheprovider", "probe_test.py"],
+            plugins=[_NoUnconfigureCollection()],
+        )
+        == 0
+    )
 
     assert abandoned.is_dir()
     basetemp = Path((rootdir / "basetemp").read_text())
@@ -847,6 +854,18 @@ def test_outside_candidate_span_does_not_render(
                 contained_by_top_level_function=function,
             ),
         )
+
+
+class _NoUnconfigureCollection:
+    """Skip the inner run's full collections at unconfigure, as pytester's runs do.
+
+    In process, the inner config's unraisable plugin collects this process's
+    whole heap twice.
+    """
+
+    def pytest_configure(self, config: pytest.Config) -> None:
+        """Set the inner run's unraisable collection passes to none."""
+        config.stash[gc_collect_iterations_key] = 0
 
 
 if __name__ == "__main__":
