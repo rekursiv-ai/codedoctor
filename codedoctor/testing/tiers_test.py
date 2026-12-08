@@ -43,6 +43,16 @@ def test_a_tier_selects_by_required_and_excluded_markers() -> None:
     assert not tier.selects(set())
 
 
+@pytest.mark.parametrize("name", sorted(TIERS))
+def test_every_tier_keeps_the_worksteal_dist_that_collects_lazily(name: str) -> None:
+    """Lazy collection engages only under worksteal; another --dist imports the tree.
+
+    Under ``--dist=loadgroup`` each integration worker imported every test file:
+    70 GiB at 23 workers on a 124-thread host, against 40-42 GiB lazily.
+    """
+    assert not [arg for arg in TIERS[name].extra if arg.startswith("--dist")]
+
+
 def test_no_test_runs_in_two_whole_suite_tiers() -> None:
     """Only the smoke tier overlaps the rest; any other overlap runs a test twice."""
     names = sorted({name for tier in TIERS.values() for name in tier.excluded})

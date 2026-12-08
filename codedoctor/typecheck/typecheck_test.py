@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from functools import partialmethod
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import argparse
 import sys
@@ -11,6 +13,10 @@ import pytest
 
 from codedoctor.gate import fakes, gate, spool
 from codedoctor.typecheck import typecheck
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 @pytest.fixture
@@ -34,6 +40,17 @@ def _typecheck(
         dependents=dependents,
         fixer=fixer,
     )
+
+
+def _recorded(
+    path: Path,
+    *,
+    asked: list[Path],
+    is_file: Callable[[Path], bool],
+) -> bool:
+    """Answer ``is_file`` for ``path``, recording that it was asked."""
+    asked.append(path)
+    return is_file(path)
 
 
 def _spool(tmp_path: Path, *paths: str) -> None:
@@ -129,8 +146,8 @@ def test_pyrefly_checks_its_own_spool_even_when_ty_checked_nothing(
 
 
 @pytest.mark.parametrize(
-    ("name", "checker"),
-    [("pyrefly-check", "pyrefly"), ("basedpyright", "basedpyright")],
+    ("name", "checker", "threads"),
+    [("pyrefly-check", "pyrefly", "3"), ("basedpyright", "basedpyright", "1")],
 )
 @pytest.mark.parametrize("skipped", [False, True])
 @pytest.mark.parametrize("installed", [False, True])
@@ -139,6 +156,7 @@ def test_the_fixer_runs_the_checker_in_its_place(
     monkeypatch: pytest.MonkeyPatch,
     name: str,
     checker: str,
+    threads: str,
     *,
     skipped: bool,
     installed: bool,
@@ -155,6 +173,13 @@ def test_the_fixer_runs_the_checker_in_its_place(
     if installed:
         (interpreter.parent / "basedpyright").touch()
     monkeypatch.setattr(sys, "executable", str(interpreter))
+    # Recorded, not only found: macOS's filesystem would find BASEDPYRIGHT too.
+    asked: list[Path] = []
+    monkeypatch.setattr(
+        Path,
+        "is_file",
+        partialmethod(_recorded, asked=asked, is_file=Path.is_file),
+    )
 
     _typecheck(
         name,
@@ -164,6 +189,7 @@ def test_the_fixer_runs_the_checker_in_its_place(
         SKIP="basedpyright" if skipped else "",
     )
 
+    assert interpreter.parent / "basedpyright" in asked
     [[_, *head, named]] = tools.calls
     assert head == [
         "-m",
@@ -172,7 +198,7 @@ def test_the_fixer_runs_the_checker_in_its_place(
         checker,
         "--fix",
         "--threads",
-        "3",
+        threads,
         "--typechecker",
         "pyrefly",
         *(["basedpyright"] if installed else []),
@@ -205,14 +231,41 @@ def test_a_checker_without_its_spool_fails(
     assert f"{name}-spool" in capsys.readouterr().err
 
 
-def test_basedpyright_checks_its_spool_at_its_thread_count(tmp_path: Path) -> None:
+def test_basedpyright_checks_its_spool(tmp_path: Path) -> None:
     _spool(tmp_path, "a.py", "b.py")
     tools = fakes.Recorder()
 
     assert _typecheck("basedpyright", tmp_path, tools) == 0
     assert [[Path(call[0]).name, *call[1:]] for call in tools.calls] == [
-        ["basedpyright", "--threads=3", "a.py", "b.py"],
+        ["basedpyright", "--threads=1", "a.py", "b.py"],
     ]
+
+
+@pytest.mark.parametrize(("count", "threads"), [(15, 1), (32, 2), (47, 2), (64, 3)])
+@pytest.mark.parametrize("fixer", [None, "pkg.fixer"])
+def test_basedpyright_runs_a_thread_per_16_files_within_its_count(
+    tmp_path: Path,
+    count: int,
+    threads: int,
+    fixer: str | None,
+) -> None:
+    """Each thread is a node process holding the whole closure, used or not.
+
+    On ~100 files, 23 threads peaked at 11-12 GiB and 6 at 4.3-5.0, no slower.
+    """
+    _spool(tmp_path, *(f"m{index}.py" for index in range(count)))
+    tools = fakes.Recorder()
+
+    _typecheck("basedpyright", tmp_path, tools, fixer=fixer)
+
+    [call] = tools.calls
+    # The fixer takes ``--threads N``; basedpyright itself ``--threads=N``.
+    given = (
+        call[call.index("--threads") + 1]
+        if fixer is not None
+        else next(arg for arg in call if arg.startswith("--threads="))[10:]
+    )
+    assert given == str(threads)
 
 
 @pytest.mark.parametrize("name", ["ty-check", "pyrefly-check", "basedpyright"])

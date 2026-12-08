@@ -26,6 +26,7 @@ import sys
 
 from codedoctor.gate import gate
 from codedoctor.lib import sidecars
+from codedoctor.lib.worker_count import capped_workers
 from codedoctor.typecheck import scope
 
 
@@ -83,6 +84,11 @@ def typecheck(
     )
     if not files:
         return 0
+    if name == "basedpyright":
+        # Each thread is a node process analysing the whole import closure: on
+        # ~100 files, 23 threads held 11-12 GiB and 6 held 4.3-5.0, no slower.
+        # Pyrefly's threads share one heap.
+        count = capped_workers(count, units=len(files), per_worker=16)
     if fixer is not None:
         # Asked whenever the fixer can run it, ``SKIP`` or not: skipping its hook
         # once let the fixer delete asserts only basedpyright needed, and the next
