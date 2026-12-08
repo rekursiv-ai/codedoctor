@@ -30,7 +30,9 @@ mutants, packages); ``per_worker`` is how many units one worker needs to pay
 its startup. A job too small to share runs serial instead of paying every
 worker's startup for nothing. With no ``units`` the count is the machine's.
 
-``phys`` counts physical cores (SMT deduped), ``perf`` those at the top clock.
+``phys`` counts physical cores (SMT deduped), ``perf`` those at the top clock,
+both among the CPUs the process may run on: a cpuset (a container's
+``--cpuset-cpus``, ``taskset``, a Slurm job) sizes the pool, not the host.
 Deduped on ``(physical_package_id, core_id)``, not ``core_id`` alone: core ids
 restart at 0 per socket, so a dual-socket host collapsed to one socket's worth
 of cores and ran half the workers it should. Both terms were FITTED to measured
@@ -214,9 +216,15 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
 # sizing a pool on every call (``nflsim1.game.physics.run_plays``) paid each time.
 @cache
 def _cores(cpu: Path) -> tuple[int, int]:
-    """Return physical cores and physical performance cores."""
+    """Return physical cores and physical performance cores this process may use."""
     if (cpu / "cpu0" / "topology").is_dir():
-        dirs = [d for d in cpu.glob("cpu[0-9]*") if (d / "topology").is_dir()]
+        allowed = _allowed_cpus()
+        dirs = [
+            d
+            for d in cpu.glob("cpu[0-9]*")
+            if (d / "topology").is_dir()
+            and (allowed is None or int(d.name.removeprefix("cpu")) in allowed)
+        ]
         phys = len({_core_key(d) for d in dirs})
         freqs = {d: _read_int(d / "cpufreq" / "cpuinfo_max_freq") for d in dirs}
         top = max((f for f in freqs.values() if f is not None), default=None)
@@ -230,6 +238,15 @@ def _cores(cpu: Path) -> tuple[int, int]:
             continue
         perf += _sysctl(f"hw.perflevel{level}.physicalcpu") or 0
     return phys, perf if perf >= 1 else phys
+
+
+# Sysfs lists every CPU of the host, inside a container or a cpuset too, so only
+# the affinity mask says which a process may run on. macOS has no affinity call.
+def _allowed_cpus() -> frozenset[int] | None:
+    """Return the logical CPUs this process may run on, or None where unknown."""
+    if hasattr(os, "sched_getaffinity"):
+        return frozenset(os.sched_getaffinity(0))
+    return None
 
 
 def _core_key(cpu: Path) -> tuple[int | None, int | None]:

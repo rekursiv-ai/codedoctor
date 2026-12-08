@@ -25,6 +25,9 @@ _REPO = next(
 )
 """The checkout root: in the monorepo and in every export that vendors this module."""
 
+# Taken before the autouse `any_cpu` fixture replaces it for every test.
+_ALLOWED_CPUS: Final = worker_count_module._allowed_cpus
+
 
 @pytest.mark.parametrize(
     ("given", "expected"),
@@ -77,6 +80,11 @@ def _topology(root: Path, cores: list[tuple[int, int, int]]) -> Path:
     return root
 
 
+def _affinity(pid: int) -> set[int]:
+    """Stand in for ``os.sched_getaffinity``: CPUs 0 and 3 for this process (pid 0)."""
+    return {0, 3} if pid == 0 else set()
+
+
 def _meminfo(path: Path, mib: int) -> Path:
     path.write_text(f"MemTotal: 99999999 kB\nMemAvailable: {mib * 1024} kB\n")
     return path
@@ -86,6 +94,42 @@ def _meminfo(path: Path, mib: int) -> Path:
 def no_override(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep a caller's ``WORKERS_DEFAULT`` (pre-commit sets it) out of the formula tests."""
     monkeypatch.delenv("WORKERS_DEFAULT", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def any_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a fake topology's every CPU count, whatever CPUs the test process may use."""
+    monkeypatch.setattr(worker_count_module, "_allowed_cpus", lambda: None)
+
+
+def test_only_the_cpus_this_process_may_run_on_are_counted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cpuset (a container's --cpuset-cpus, taskset, a Slurm job) sizes the pool.
+
+    sysfs lists every CPU of the host, inside a container too: a runner limited
+    to 8 of a host's 124 CPUs sized basedpyright to 23 threads and peaked at
+    10.8 GB.
+    """
+    # 32 cores, two hyperthreads each, logical CPUs 0..63; the process may run
+    # on the 8 logical CPUs of cores 0-3.
+    cpu = _topology(tmp_path / "cpu", [(0, c, 1) for c in range(32) for _ in range(2)])
+    monkeypatch.setattr(
+        worker_count_module,
+        "_allowed_cpus",
+        lambda: frozenset(range(8)),
+    )
+    assert default_workers(cpu=cpu, meminfo=_meminfo(tmp_path / "m", 1_000_000)) == 2
+
+
+def test_the_allowed_cpus_are_the_affinity_mask_where_there_is_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(os, "sched_getaffinity", _affinity, raising=False)
+    assert _ALLOWED_CPUS() == frozenset({0, 3})
+    monkeypatch.delattr(os, "sched_getaffinity", raising=False)
+    assert _ALLOWED_CPUS() is None
 
 
 @pytest.mark.parametrize(
