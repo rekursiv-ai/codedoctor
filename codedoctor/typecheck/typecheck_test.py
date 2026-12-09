@@ -241,9 +241,12 @@ def test_basedpyright_checks_its_spool(tmp_path: Path) -> None:
     ]
 
 
-@pytest.mark.parametrize(("count", "threads"), [(15, 1), (32, 2), (47, 2), (64, 3)])
+@pytest.mark.parametrize(
+    ("count", "threads"),
+    [(15, 1), (16, 2), (23, 2), (24, 3), (64, 3)],
+)
 @pytest.mark.parametrize("fixer", [None, "pkg.fixer"])
-def test_basedpyright_runs_a_thread_per_16_files_within_its_count(
+def test_basedpyright_runs_a_thread_per_8_files_within_its_count(
     tmp_path: Path,
     count: int,
     threads: int,
@@ -251,7 +254,7 @@ def test_basedpyright_runs_a_thread_per_16_files_within_its_count(
 ) -> None:
     """Each thread is a node process holding the whole closure, used or not.
 
-    On ~100 files, 23 threads peaked at 11-12 GiB and 6 at 4.3-5.0, no slower.
+    On 81 files, 23 threads took 8.9 s and 10.3 GiB, 10-12 about 9.9 s and 6.4 GiB.
     """
     _spool(tmp_path, *(f"m{index}.py" for index in range(count)))
     tools = fakes.Recorder()
