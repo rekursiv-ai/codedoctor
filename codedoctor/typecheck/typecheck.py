@@ -85,10 +85,11 @@ def typecheck(
     if not files:
         return 0
     if name == "basedpyright":
-        # Each thread is a node process analysing the whole import closure: on
-        # ~100 files, 23 threads held 11-12 GiB and 6 held 4.3-5.0, no slower.
-        # Pyrefly's threads share one heap.
-        count = capped_workers(count, units=len(files), per_worker=16)
+        # Each thread is a node process analysing the whole import closure. On a
+        # 124-thread host, 81 files took 8.9 s and 10.3 GiB at 23 threads, ~9.9 s
+        # and 6.4 GiB at 10-12, 10.9 s and 4.0 GiB at 5; 136 files ran as fast
+        # at 17 as at 23. Pyrefly's threads share one heap.
+        count = capped_workers(count, units=len(files), per_worker=8)
     if fixer is not None:
         # Asked whenever the fixer can run it, ``SKIP`` or not: skipping its hook
         # once let the fixer delete asserts only basedpyright needed, and the next
