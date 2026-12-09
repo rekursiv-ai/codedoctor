@@ -811,12 +811,14 @@ class UserdirsNamespaceRule:
         "Google",
         "google-chrome",
         "kiro-cli",
+        "harbor",
     )
     """Other vendors' directories, sanctioned by AGENTS.md rule 1.
 
     ``Google`` and ``google-chrome`` are Chrome's user data dirs on macOS
     and Linux, where steno registers its native messaging host. ``kiro-cli``
-    is where Kiro CLI keeps its sign-in, under the data dir.
+    is where Kiro CLI keeps its sign-in, under the data dir. ``harbor`` is
+    where Harbor keeps its downloaded task packages, under the cache dir.
     """
 
     def check(self, unit: Unit, /) -> Sequence[Finding]:
