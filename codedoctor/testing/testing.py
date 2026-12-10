@@ -4,12 +4,14 @@ Commands:
   pytest          The tests paired with the spooled files, then their coverage.
   coverage-floor  Floor each spooled file by its own tests, from ``pytest``'s run.
   tier NAME       One whole-suite pytest tier from ``TIERS``.
+  select FILES    Print the test files ``pytest`` would run for FILES.
 
 Examples:
   python -m codedoctor.gate spool pytest a.py b.py
   python -m codedoctor.testing pytest
   python -m codedoctor.testing coverage-floor
   python -m codedoctor.testing tier pytest-global
+  python -m codedoctor.testing select --dependents codedoctor.affected @changed
 
 """
 
@@ -86,6 +88,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=(__doc__ or "").strip(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        # `select` takes a pull request's paths as one @argfile; argv overflows.
+        fromfile_prefix_chars="@",
     )
     flags = _parse_args(parser)
     return flags.handler(flags, gate.context())
@@ -121,7 +125,7 @@ def pytest(context: gate.Context, *, dependents: str | None) -> int:
     _drop_stale_handoffs(left.parent, now=time.time())
     left.write_text("the pytest hook did not finish\n")
     count = gate.workers(name, environ=context.environ)
-    own, extra = _selected(context, files=files, dependents=dependents, workers=count)
+    own, extra = _selected(context, files=files, dependents=dependents)
     if not own and not extra:
         left.write_text("the pytest hook found no tests\n")
         return 0
@@ -288,12 +292,6 @@ def tier(spec: Tier, *, context: gate.Context, plugin: str | None) -> int:
     environ = context.environ
     if spec.requires is not None and context.which(spec.requires) is None:
         return 0
-    nodeids: list[str] = []
-    if gate.flagged(environ, "PYTEST_NODEIDS_FILE"):
-        listed = Path(environ["PYTEST_NODEIDS_FILE"]).read_text().splitlines()
-        nodeids = [line for line in listed if "::" in line]
-        if not nodeids:
-            return 0
     split = shlex.split(environ.get("PYTEST_SPLIT_ARGS", ""))
     selects = (
         not gate.flagged(environ, "PYTEST_FORCE_ALL")
@@ -308,7 +306,7 @@ def tier(spec: Tier, *, context: gate.Context, plugin: str | None) -> int:
     select = ["--testmon-forceselect"] if selects else []
     measured = context.installed("pytest_cov")
     cov: list[str] = []
-    if not selects and not gate.flagged(environ, "PYTEST_TESTMON_ARGS") and measured:
+    if not selects and measured:
         cov = ["--no-cov"]
     # Bare `--cov` measures the project, as `[tool.coverage.run]` scopes it.
     if gate.flagged(environ, "PYTEST_COVERAGE_REPORT") and measured:
@@ -345,7 +343,6 @@ def tier(spec: Tier, *, context: gate.Context, plugin: str | None) -> int:
             *pytest_argv,
             *cov,
             *select,
-            *shlex.split(environ.get("PYTEST_TESTMON_ARGS", "")),
             "-q",
             "--tb=short",
             "-p",
@@ -354,7 +351,6 @@ def tier(spec: Tier, *, context: gate.Context, plugin: str | None) -> int:
             *shlex.split(environ.get("PYTEST_PROGRESS_ARGS", "")),
             *marker,
             *split,
-            *nodeids,
         ],
     )
     return 0 if spec.allow_empty and status == 5 else status
@@ -367,6 +363,7 @@ class Flags(Protocol):
     tier: str
     dependents: str | None
     plugin: str | None
+    files: list[str]
 
 
 def _parse_args(
@@ -391,6 +388,13 @@ def _parse_args(
         metavar="MODULE",
         help="Load this module with -p when collecting a selection.",
     )
+    chosen = commands.add_parser(
+        "select",
+        help="Print the test files the pytest gate would run for FILES.",
+    )
+    chosen.set_defaults(handler=_select)
+    gate.add_dependents(chosen)
+    chosen.add_argument("files", nargs="*", help="Changed repository-relative paths.")
     return cast(Flags, parser.parse_args(argv))
 
 
@@ -405,6 +409,15 @@ def _floor(flags: Flags, context: gate.Context) -> int:
 
 def _run_tier(flags: Flags, context: gate.Context) -> int:
     return tier(tiers.TIERS[flags.tier], context=context, plugin=flags.plugin)
+
+
+# Files, not node ids: CI places whole files into shards.
+def _select(flags: Flags, context: gate.Context) -> int:
+    own, extra = _selected(context, files=flags.files, dependents=flags.dependents)
+    sys.stdout.writelines(
+        f"{test}\n" for test in sorted({t.partition("::")[0] for t in (*own, *extra)})
+    )
+    return 0
 
 
 # Both gates read the sources from here, so ``pytest`` measures exactly what
@@ -428,10 +441,10 @@ def _selected(
     *,
     files: Sequence[str],
     dependents: str | None,
-    workers: int,
 ) -> tuple[list[str], list[str]]:
     """Return each file's own tests, then the graph's tests in no own file."""
-    depth = gate.scope("pytest", environ=context.environ)
+    name = "pytest"
+    depth = gate.scope(name, environ=context.environ)
     selected = (
         {Path(path) for path in files}
         if depth < 0
@@ -446,7 +459,7 @@ def _selected(
         dependents=dependents,
         hops=depth,
         emit="nodeids",
-        workers=workers,
+        workers=gate.workers(name, environ=context.environ),
     )
     owned = set(own)
     patterns = affected.collection_patterns(context.root)[2]

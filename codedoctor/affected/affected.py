@@ -37,7 +37,7 @@ from treekle import ReadError, from_plain
 
 from codedoctor import codegraph
 from codedoctor.affected import backbone
-from codedoctor.gate.gate import skipped
+from codedoctor.gate.gate import flagged, skipped
 from codedoctor.lib import sidecars
 from codedoctor.lib.files import walk
 from codedoctor.lib.worker_count import worker_count
@@ -82,29 +82,44 @@ def main() -> int:
         flags.files,
         suffixes={Path(path).suffix for path in flags.files} & {".py", ".pyi"},
     )
+    # CI's test selection sets it: a sidecar-only answer there would silently
+    # skip every test the graph reaches, so it must fail and run them all.
+    strict = flagged(os.environ, "AFFECTED_REQUIRE_GRAPH")
+    refusal = "AFFECTED_REQUIRE_GRAPH forbids selecting without the graph."
     if database is None:
         database = Path.cwd() / ".codegraph" / "codegraph.db"
         if depth > 0 and not saturated and codegraph.executable() is None:
-            depth = 0
+            if strict:
+                codegraph.install()
+            else:
+                depth = 0
         if depth > 0 and not saturated:
             problem = backbone.sync_worktree(
                 Path.cwd(),
                 caches=Path(flags.caches),
                 run=_quietly,
             )
+            if problem and strict:
+                sys.stderr.write(f"affected: {problem} {refusal}\n")
+                return 1
             if problem:
                 depth = 0
                 sys.stderr.write(f"affected: {problem} Selecting without the graph.\n")
-    lines = harvest(
-        database,
-        overlay=None,
-        changed=flags.files,
-        depth=depth,
-        emit=flags.emit,
-        workers=flags.workers,
-        saturated=saturated,
-        hunks={} if flags.diff is None else _parse_diff(Path(flags.diff)),
-    )
+    try:
+        lines = harvest(
+            database,
+            overlay=None,
+            changed=flags.files,
+            depth=depth,
+            emit=flags.emit,
+            workers=flags.workers,
+            saturated=saturated,
+            hunks={} if flags.diff is None else _parse_diff(Path(flags.diff)),
+            strict=strict,
+        )
+    except sqlite3.Error as error:
+        sys.stderr.write(f"affected: {error}. {refusal}\n")
+        return 1
     # The graph names files as they were indexed; one deleted since -- another
     # process's probe -- reached ty as a path it could not open.
     for line in lines:
@@ -123,6 +138,7 @@ def harvest(
     saturated: bool = False,
     hunks: Mapping[str, Sequence[tuple[int, int]]] | None = None,
     overlay: Path | None = None,
+    strict: bool = False,
 ) -> list[str]:
     """Return the reverse-dependency closure of ``changed``, projected by ``emit``.
 
@@ -156,6 +172,8 @@ def harvest(
       hunks: Changed ``(first, last)`` line ranges per path. A path without
         ranges seeds every symbol in it, which is right for a new file and
         the safe superset otherwise.
+      strict: Raise where the index cannot answer -- missing, unreadable, or a
+        failed query -- instead of falling back to that file's sidecar.
 
     Returns:
       lines: Sorted selectors. ``"files"`` always unions ``changed`` back in, so
@@ -217,6 +235,7 @@ def harvest(
                         hunks=hunks or {},
                         emit=emit,
                         patterns=patterns,
+                        strict=strict,
                     ),
                     seeded,
                 ):
@@ -670,6 +689,7 @@ def _harvest_seed(
     hunks: Mapping[str, Sequence[tuple[int, int]]],
     emit: str,
     patterns: tuple[list[str], list[str], list[str]],
+    strict: bool,
 ) -> set[str]:
     """Return one seed's projected closure, walked on this worker's connection."""
     connection = connections.handle() if connections else None
@@ -677,15 +697,25 @@ def _harvest_seed(
         try:
             connections.attach(connection)
         except sqlite3.Error:
+            if strict:
+                raise
             connection = None
-    rows = _reachable(connection, seed=seed, depth=depth, lines=hunks.get(seed, ()))
+    if strict and connection is None:
+        raise sqlite3.OperationalError(f"no usable CodeGraph index for {seed}")
+    rows = _reachable(
+        connection,
+        seed=seed,
+        depth=depth,
+        lines=hunks.get(seed, ()),
+        strict=strict,
+    )
     if emit == "files":
         return {row[3] for row in rows if row[3].endswith((".py", ".pyi"))}
     # The sidecar is a per-file fallback, not a union: when the graph names
     # individual tests, adding the whole paired file would run every test in it.
     # Measured over 60 commits, the graph alone reaches 100% median recall at
     # depth 1.
-    return _selectors(connection, rows=rows, patterns=patterns) or {
+    return _selectors(connection, rows=rows, patterns=patterns, strict=strict) or {
         str(pair) for pair in _sidecars([seed])
     }
 
@@ -695,6 +725,7 @@ def _selectors(
     *,
     rows: list[tuple[str, str, str, str]],
     patterns: tuple[list[str], list[str], list[str]],
+    strict: bool = False,
 ) -> set[str]:
     """Return the pytest selectors among ``rows``, dropping uncollectable ones."""
     if connection is None:
@@ -723,6 +754,8 @@ def _selectors(
             )
         }
     except sqlite3.Error:
+        if strict:
+            raise
         return set()
 
 
@@ -776,6 +809,7 @@ def _reachable(
     seed: str,
     depth: int,
     lines: Sequence[tuple[int, int]] = (),
+    strict: bool = False,
 ) -> list[tuple[str, str, str, str]]:
     """Return ``(id, kind, name, file_path)`` rows reachable from one seed file."""
     if connection is None:
@@ -790,6 +824,8 @@ def _reachable(
             ).fetchall(),
         )
     except sqlite3.Error:
+        if strict:
+            raise
         return []
 
 

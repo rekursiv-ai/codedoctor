@@ -1388,12 +1388,13 @@ def test_a_worker_exception_still_closes_every_handle(
         seed: str,
         depth: int,
         lines: Sequence[tuple[int, int]] = (),
+        strict: bool = False,
     ) -> list[tuple[str, str, str, str]]:
         seen.append(seed)
         if len(seen) == 2:
             message = "worker failed mid-walk"
             raise RuntimeError(message)
-        return real(connection, seed=seed, depth=depth, lines=lines)
+        return real(connection, seed=seed, depth=depth, lines=lines, strict=strict)
 
     monkeypatch.setattr(affected, "_reachable", exploding)
     with pytest.raises(RuntimeError, match="worker failed mid-walk"):
@@ -2349,6 +2350,143 @@ def test_a_failed_sync_reports_its_error_and_selects_without_the_graph(
     assert capsys.readouterr().err == (
         "affected: Indexing failed (codegraph exit 3). Selecting without the graph.\n"
     )
+
+
+def test_a_required_graph_fails_when_the_sync_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """CI selection runs every test rather than trust the sidecars alone."""
+    calls = _recorded_harvest(monkeypatch)
+
+    def sync(root: Path, **_: object) -> str:
+        del root
+        return "Indexing failed (codegraph exit 3)."
+
+    monkeypatch.setattr(backbone, "sync_worktree", sync)
+    monkeypatch.setenv("AFFECTED_REQUIRE_GRAPH", "1")
+    monkeypatch.setattr(sys, "argv", ["affected.py", "--depth", "2", "--", "a.py"])
+
+    assert affected.main() == 1
+    assert calls == []
+    assert capsys.readouterr().err == (
+        "affected: Indexing failed (codegraph exit 3). AFFECTED_REQUIRE_GRAPH "
+        "forbids selecting without the graph.\n"
+    )
+
+
+def test_a_required_graph_installs_a_missing_cli(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _recorded_harvest(monkeypatch)
+    installed: list[bool] = []
+    monkeypatch.setattr(codegraph, "executable", lambda: None)
+    monkeypatch.setattr(codegraph, "install", lambda: installed.append(True))
+    monkeypatch.setenv("AFFECTED_REQUIRE_GRAPH", "1")
+    monkeypatch.setattr(sys, "argv", ["affected.py", "--depth", "2", "--", "a.py"])
+
+    assert affected.main() == 0
+    assert installed == [True]
+    assert (calls[0]["depth"], calls[0]["strict"]) == (2, True)
+
+
+def test_a_required_graph_fails_when_the_index_cannot_answer(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def unusable(database: Path, **_: object) -> NoReturn:
+        del database
+        raise sqlite3.OperationalError("no such table: nodes")
+
+    _recorded_harvest(monkeypatch)
+    monkeypatch.setattr(affected, "harvest", unusable)
+    monkeypatch.setenv("AFFECTED_REQUIRE_GRAPH", "1")
+    monkeypatch.setattr(sys, "argv", ["affected.py", "--depth", "2", "--", "a.py"])
+
+    assert affected.main() == 1
+    assert capsys.readouterr() == (
+        "",
+        (
+            "affected: no such table: nodes. AFFECTED_REQUIRE_GRAPH forbids selecting "
+            "without the graph.\n"
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("index", "error"),
+    [
+        (b"", r"^no usable CodeGraph index for lib\.py$"),
+        (b"not a database", r"^derived tables unavailable$"),
+    ],
+    ids=["missing", "corrupt"],
+)
+def test_a_strict_harvest_raises_where_it_would_fall_back_to_sidecars(
+    tmp_path: Path,
+    index: bytes,
+    error: str,
+) -> None:
+    (tmp_path / "lib.py").touch()
+    (tmp_path / "lib_test.py").touch()
+    database = tmp_path / "index.db"
+    if index:
+        database.write_bytes(index)
+
+    assert harvest(database, changed=["lib.py"], depth=1, emit="nodeids") == [
+        "lib_test.py",
+    ]
+    with pytest.raises(sqlite3.DatabaseError, match=error):
+        harvest(database, changed=["lib.py"], depth=1, emit="nodeids", strict=True)
+
+
+def _failing_selector(*_args: object, **_kwargs: object) -> NoReturn:
+    raise sqlite3.OperationalError("selector failed")
+
+
+def _failing_walk() -> str:
+    return "SELECT * FROM no_such_table"
+
+
+@pytest.mark.parametrize(
+    ("name", "double", "error"),
+    [
+        ("_walk", _failing_walk, "no such table: no_such_table"),
+        ("_selector", _failing_selector, "selector failed"),
+    ],
+    ids=["walk", "selector"],
+)
+def test_a_strict_harvest_raises_a_query_that_fails_on_a_usable_index(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    double: Callable[..., object],
+    error: str,
+) -> None:
+    database = _index(tmp_path)
+    _tree(tmp_path)
+    monkeypatch.setattr(affected, name, double)
+
+    assert harvest(database, changed=["lib.py"], depth=1, emit="nodeids") == [
+        "lib_test.py",
+    ]
+    with pytest.raises(sqlite3.OperationalError, match=error):
+        harvest(database, changed=["lib.py"], depth=1, emit="nodeids", strict=True)
+
+
+def test_a_strict_walk_or_selector_query_raises_its_sql_error() -> None:
+    connection = sqlite3.connect(":memory:")
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            affected._reachable(connection, seed="a.py", depth=1, strict=True)
+        with pytest.raises(sqlite3.OperationalError):
+            affected._selectors(
+                connection,
+                rows=[("id", "method", "test", "x_test.py")],
+                patterns=(["test*"], ["Test*"], ["*_test.py"]),
+                strict=True,
+            )
+    finally:
+        connection.close()
 
 
 def test_the_skip_token_forces_depth_zero_and_keeps_the_other_flags(

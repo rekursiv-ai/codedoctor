@@ -354,6 +354,9 @@ def walk(
     Returns:
       found: One path or nodeid per entry.
 
+    Raises:
+      RuntimeError: The walk failed while ``AFFECTED_REQUIRE_GRAPH`` is set.
+
     """
     if not files or hops <= 0 or skipped(context.environ, "harvest-affected"):
         return []
@@ -361,30 +364,30 @@ def walk(
         sys.stderr.write("scope: dependency graph unavailable; using sidecars\n")
         return []
     with argfile(files) as named:
-        found = (
-            context.output(
-                [
-                    sys.executable,
-                    "-m",
-                    dependents,
-                    "--emit",
-                    emit,
-                    "--depth",
-                    str(hops),
-                    "--workers",
-                    str(workers),
-                    "--",
-                    named,
-                ],
-            )
-            or ""
+        found = context.output(
+            [
+                sys.executable,
+                "-m",
+                dependents,
+                "--emit",
+                emit,
+                "--depth",
+                str(hops),
+                "--workers",
+                str(workers),
+                "--",
+                named,
+            ],
         )
-    if not found:
+    if found is None and flagged(context.environ, "AFFECTED_REQUIRE_GRAPH"):
+        raise RuntimeError(
+            f"{dependents} failed; AFFECTED_REQUIRE_GRAPH forbids the sidecar fallback.",
+        )
+    if not (lines := list[str]() if found is None else found.splitlines()):
         sys.stderr.write(
             "scope: dependency graph returned no selection; using sidecars\n",
         )
-        return []
-    return found.splitlines()
+    return lines
 
 
 def add_dependents(parser: argparse.ArgumentParser) -> None:
