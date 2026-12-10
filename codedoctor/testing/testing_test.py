@@ -1194,51 +1194,15 @@ def test_a_tree_without_the_plugins_passes_none_of_their_flags(
     assert not {"--testmon-forceselect", "--no-cov", "-p"} & set(flags)
 
 
-def test_selected_nodeids_run_without_testmon(tmp_path: Path, name: str) -> None:
-    listing = tmp_path / "nodeids.txt"
-    listing.write_text("== chrome ==\na_test.py::test_one\n")
-
-    flags = _tier(
-        tmp_path,
-        name,
-        _Tiers(),
-        PYTEST_FORCE_ALL="1",
-        PYTEST_NODEIDS_FILE=str(listing),
-    )
-
-    assert flags[-1] == "a_test.py::test_one"
-    assert "== chrome ==" not in flags
-
-
-def test_a_selection_of_nothing_runs_nothing(tmp_path: Path, name: str) -> None:
-    """``--collect-only`` banners are never node ids; running them collects zero."""
-    listing = tmp_path / "nodeids.txt"
-    listing.write_text("0/33757 tests collected (33757 deselected) in 47.02s\n")
-    tools = _Tiers()
-
-    assert (
-        testing.tier(
-            TIERS[name],
-            context=fakes.context(tmp_path, tools, PYTEST_NODEIDS_FILE=str(listing)),
-            plugin=None,
-        )
-        == 0
-    )
-    assert tools.calls == []
-
-
-def test_progress_and_testmon_args_reach_pytest(tmp_path: Path, name: str) -> None:
+def test_progress_args_reach_pytest(tmp_path: Path, name: str) -> None:
     flags = _tier(
         tmp_path,
         name,
         _Tiers(),
         PYTEST_PROGRESS_ARGS="-p x --loop-ci-progress",
-        PYTEST_TESTMON_ARGS="--testmon-noselect",
         PYTEST_SPLIT_ARGS="--group 2",
     )
 
-    assert "--testmon-noselect" in flags
-    assert "--no-cov" not in flags
     assert flags[flags.index("--loop-ci-progress") - 2 :][:2] == ["-p", "x"]
 
 
@@ -1392,6 +1356,7 @@ def test_a_spooled_test_file_named_test_first_runs_itself(tmp_path: Path) -> Non
             [
                 "Run the tests paired with the spool.",
                 "Run one whole-suite pytest tier.",
+                "Print the test files the pytest gate would run for FILES.",
             ],
         ),
         (["tier", "--help"], ["The tier.", "--plugin MODULE", "pytest-global"]),
@@ -1498,13 +1463,59 @@ def test_the_cli_walks_the_graph_with_its_dependents_module(
     assert [call[1:3] for call in walked] == [["-m", "pkg.deps"]]
 
 
+def test_select_prints_the_test_files_the_pytest_gate_would_run(
+    processes: fakes.Processes,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """CI runs these files; the walk's node ids collapse to their files."""
+    for name in ("a.py", "a_test.py", "b.py", "c_test.py"):
+        (tmp_path / name).write_text("")
+    (tmp_path / "changed").write_text("a.py\nb.py\n")
+    processes.status = 0
+    processes.stdout = "c_test.py::test_x\nc_test.py::test_y\n"
+    monkeypatch.setenv("PRECOMMIT_SCOPE_PYTEST", "affected:3")
+    monkeypatch.setenv("WORKERS_PYTEST", "5")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["testing", "select", "--dependents", "pkg.deps", "@changed"],
+    )
+
+    assert testing.main() == 0
+    assert capsys.readouterr().out == "a_test.py\nc_test.py\n"
+    (walked,) = (call for call in processes.calls if "pkg.deps" in call)
+    assert walked[walked.index("--depth") + 1] == "3"
+    assert walked[walked.index("--workers") + 1] == "5"
+
+
+def test_select_without_the_required_graph_fails(
+    processes: fakes.Processes,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.py").write_text("")
+    monkeypatch.setenv("PRECOMMIT_SCOPE_PYTEST", "affected:3")
+    monkeypatch.setenv("AFFECTED_REQUIRE_GRAPH", "1")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["testing", "select", "--dependents", "pkg.deps", "a.py"],
+    )
+
+    with pytest.raises(RuntimeError, match="AFFECTED_REQUIRE_GRAPH"):
+        testing.main()
+    walked = [call for call in processes.calls if "pkg.deps" in call]
+    assert [call[1:3] for call in walked] == [["-m", "pkg.deps"]]
+
+
 def test_a_tier_s_full_run_and_collection_are_exact(tmp_path: Path) -> None:
     tools = _Tiers()
     context = fakes.context(
         tmp_path,
         tools,
         PYTEST_FORCE_ALL="1",
-        PYTEST_TESTMON_ARGS="--t",
         PYTEST_PROGRESS_ARGS="--p",
     )
     testing.tier(TIERS["pytest-ci-smoke-global"], context=context, plugin=None)
@@ -1516,7 +1527,7 @@ def test_a_tier_s_full_run_and_collection_are_exact(tmp_path: Path) -> None:
     assert tools.calls == [
         [
             *pytest_argv,
-            "--t",
+            "--no-cov",
             "-q",
             "--tb=short",
             "-p",
@@ -1539,7 +1550,7 @@ def test_a_tier_s_full_run_and_collection_are_exact(tmp_path: Path) -> None:
     ]
 
 
-def test_a_full_run_without_testmon_or_progress_args_adds_none(tmp_path: Path) -> None:
+def test_a_full_run_without_progress_args_adds_none(tmp_path: Path) -> None:
     tools = _Tiers()
 
     testing.tier(

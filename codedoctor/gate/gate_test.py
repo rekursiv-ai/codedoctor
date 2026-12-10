@@ -597,6 +597,47 @@ def test_a_walk_asks_the_module_for_what_lies_hops_away(
     assert tools.argfiles == [["a.py", "b.py"]]
 
 
+@pytest.mark.parametrize(
+    ("output", "found"),
+    [("", []), ("y_test.py::t\n", ["y_test.py::t"])],
+    ids=["nothing", "found"],
+)
+def test_a_required_graph_keeps_what_the_walk_answers(
+    tmp_path: Path,
+    output: str,
+    found: list[str],
+) -> None:
+    tools = fakes.Recorder(output=output)
+
+    assert (
+        gate.walk(
+            fakes.context(tmp_path, tools, AFFECTED_REQUIRE_GRAPH="1"),
+            files=["a.py"],
+            dependents="pkg.deps",
+            hops=1,
+            emit="nodeids",
+            workers=1,
+        )
+        == found
+    )
+
+
+def test_a_required_graph_raises_when_the_walk_fails(tmp_path: Path) -> None:
+    """No sidecar fallback: CI runs every test instead."""
+    with pytest.raises(
+        RuntimeError,
+        match=r"^pkg\.deps failed; AFFECTED_REQUIRE_GRAPH",
+    ):
+        gate.walk(
+            fakes.context(tmp_path, fakes.Recorder(), AFFECTED_REQUIRE_GRAPH="1"),
+            files=["a.py"],
+            dependents="pkg.deps",
+            hops=1,
+            emit="nodeids",
+            workers=1,
+        )
+
+
 def test_a_skipped_dependency_harvest_never_walks(tmp_path: Path) -> None:
     tools = fakes.Recorder(output="b.py\n")
 

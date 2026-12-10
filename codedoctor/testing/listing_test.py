@@ -38,11 +38,7 @@ def isolated(
     and none is under test. The outer run's own destinations stay out of these.
     """
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
-    for name in (
-        "PYTEST_COLLECT_SELECTED",
-        "PYTEST_COLLECT_SELECTED_DIR",
-        "PYTEST_COLLECT_TIERS",
-    ):
+    for name in ("PYTEST_COLLECT_SELECTED", "PYTEST_COLLECT_TIERS"):
         monkeypatch.delenv(name, raising=False)
     return pytester
 
@@ -147,68 +143,6 @@ def test_the_summary_line_is_not_written(
     lines = destination.read_text(encoding="utf-8").splitlines()
     assert not any("tests collected" in line for line in lines), lines
     assert len(lines) == 2, lines
-
-
-def test_one_collection_writes_each_pr_pytest_tier(
-    isolated: pytest.Pytester,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """One selector job writes every artifact the PR pytest matrix consumes."""
-    isolated.makepyfile(
-        probe_test="""
-        import pytest
-
-
-        def test_global():
-            pass
-
-
-        @getattr(pytest.mark, "slow")
-        def test_slow():
-            pass
-
-
-        @getattr(pytest.mark, "ci_smoke")
-        def test_smoke():
-            pass
-
-
-        @getattr(pytest.mark, "integration")
-        def test_integration():
-            pass
-        """,
-    )
-    # Registered, as the repository registers them.
-    isolated.makeini("[pytest]\nmarkers =\n    slow\n    ci_smoke\n    integration\n")
-    destination = isolated.path / "selected"
-    monkeypatch.setenv("PYTEST_COLLECT_SELECTED_DIR", str(destination))
-
-    result = isolated.runpytest_inprocess(
-        "--collect-only",
-        "-q",
-        "-p",
-        _PLUGIN,
-        "-m",
-        "not cluster and not cuda and not performance",
-    )
-
-    assert result.ret == 0, result.outlines
-    assert (destination / "pytest-global.txt").read_text(encoding="utf-8") == (
-        "probe_test.py::test_global\n"
-    )
-    assert (destination / "pytest-slow-global.txt").read_text(encoding="utf-8") == (
-        "probe_test.py::test_slow\n"
-    )
-    assert (destination / "pytest-ci-smoke-global.txt").read_text(encoding="utf-8") == (
-        "probe_test.py::test_smoke\n"
-    )
-    assert (destination / "pytest-integration-global.txt").read_text(
-        encoding="utf-8",
-    ) == "probe_test.py::test_integration\n"
-    assert (destination / "selected-counts.json").read_text() == (
-        '{"pytest-global": 1, "pytest-slow-global": 1, '
-        '"pytest-ci-smoke-global": 1, "pytest-integration-global": 1}\n'
-    )
 
 
 def test_a_real_collection_is_narrowed_to_the_listing(
@@ -359,37 +293,37 @@ def test_each_tier_receives_exactly_its_tests(
 ) -> None:
     # Every exclusion is exercised alone, so dropping any one name from either
     # tier's exclusion set admits exactly the test that names it.
-    items = [
-        _Item("t.py::plain"),
-        _Item("t.py::cuda", "cuda"),
-        _Item("t.py::cluster", "cluster"),
-        _Item("t.py::perf", "performance"),
-        _Item("t.py::integ", "integration"),
-        _Item("t.py::smoke", "ci_smoke"),
-        _Item("t.py::slow", "slow"),
-        _Item("t.py::slow_cuda", "slow", "cuda"),
-        _Item("t.py::slow_cluster", "slow", "cluster"),
-        _Item("t.py::slow_perf", "slow", "performance"),
-        _Item("t.py::slow_integ", "slow", "integration"),
-        _Item("t.py::smoke_slow", "ci_smoke", "slow"),
-    ]
-    out = tmp_path / "not" / "yet" / "made"
+    marked = {
+        "plain": (),
+        "cuda": ("cuda",),
+        "cluster": ("cluster",),
+        "perf": ("performance",),
+        "integ": ("integration",),
+        "smoke": ("ci_smoke",),
+        "slow": ("slow",),
+        "slow_cuda": ("slow", "cuda"),
+        "slow_cluster": ("slow", "cluster"),
+        "slow_perf": ("slow", "performance"),
+        "slow_integ": ("slow", "integration"),
+        "smoke_slow": ("ci_smoke", "slow"),
+    }
+    out = tmp_path / "not" / "yet" / "made.tsv"
     monkeypatch.delenv("PYTEST_COLLECT_SELECTED", raising=False)
-    monkeypatch.setenv("PYTEST_COLLECT_SELECTED_DIR", str(out))
+    monkeypatch.setenv("PYTEST_COLLECT_TIERS", str(out))
 
-    listing.pytest_collection_finish(_Session(items))
-
-    def tier(name: str) -> list[str]:
-        return (out / f"{name}.txt").read_bytes().decode("utf-8").splitlines()
-
-    assert tier("pytest-global") == ["t.py::plain"]
-    assert tier("pytest-slow-global") == ["t.py::slow", "t.py::smoke_slow"]
-    assert tier("pytest-ci-smoke-global") == ["t.py::smoke", "t.py::smoke_slow"]
-    assert tier("pytest-integration-global") == ["t.py::integ", "t.py::slow_integ"]
-    assert (out / "selected-counts.json").read_bytes().decode("utf-8") == (
-        '{"pytest-global": 1, "pytest-slow-global": 2, '
-        '"pytest-ci-smoke-global": 2, "pytest-integration-global": 2}\n'
+    listing.pytest_collection_finish(
+        _Session([_Item(f"{name}.py::t", *marks) for name, marks in marked.items()]),
     )
+
+    assert out.read_bytes().decode("utf-8").splitlines() == [
+        "pytest-ci-smoke-global\tsmoke.py",
+        "pytest-ci-smoke-global\tsmoke_slow.py",
+        "pytest-global\tplain.py",
+        "pytest-integration-global\tinteg.py",
+        "pytest-integration-global\tslow_integ.py",
+        "pytest-slow-global\tslow.py",
+        "pytest-slow-global\tsmoke_slow.py",
+    ]
 
 
 def test_one_file_receives_every_selected_node_id(
@@ -398,7 +332,6 @@ def test_one_file_receives_every_selected_node_id(
 ) -> None:
     destination = tmp_path / "two" / "levels" / "selected.txt"
     monkeypatch.setenv("PYTEST_COLLECT_SELECTED", str(destination))
-    monkeypatch.delenv("PYTEST_COLLECT_SELECTED_DIR", raising=False)
     # Non-ASCII so a locale-default encoding would write different bytes.
     nodeids = ["a.py::x[ü]", "b.py::y"]
 
@@ -414,7 +347,6 @@ def test_no_variable_writes_nothing_in_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("PYTEST_COLLECT_SELECTED", raising=False)
-    monkeypatch.delenv("PYTEST_COLLECT_SELECTED_DIR", raising=False)
     monkeypatch.delenv("PYTEST_COLLECT_TIERS", raising=False)
     monkeypatch.chdir(tmp_path)
 
@@ -430,7 +362,6 @@ def test_the_tier_file_names_each_file_once_per_tier_it_holds_tests_for(
     destination = tmp_path / "made" / "tiers.tsv"
     monkeypatch.setenv("PYTEST_COLLECT_TIERS", str(destination))
     monkeypatch.delenv("PYTEST_COLLECT_SELECTED", raising=False)
-    monkeypatch.delenv("PYTEST_COLLECT_SELECTED_DIR", raising=False)
     items = [
         _Item("b/two_test.py::fast"),
         _Item("b/two_test.py::fast[ü]"),

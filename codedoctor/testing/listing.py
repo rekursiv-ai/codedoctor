@@ -17,8 +17,6 @@ path, which is what resolves from the repository root -- or by naming it in
 ``PYTEST_PLUGINS``. Then set any of:
 
 - ``PYTEST_COLLECT_SELECTED``: write all selected nodeids to that one file.
-- ``PYTEST_COLLECT_SELECTED_DIR``: write PR CI's per-hook selected files and
-  ``selected-counts.json`` from one testmon collection.
 - ``PYTEST_COLLECT_TIERS``: write ``<tier>\\t<file>`` for every test file and
   CI tier it holds tests for -- the classification main records for PRs.
 
@@ -48,7 +46,6 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-import json
 import os
 
 from codedoctor.gate import gate
@@ -143,11 +140,6 @@ def pytest_collection_finish(session: _Session) -> None:
             Path(environ["PYTEST_COLLECT_SELECTED"]),
             nodeids=(item.nodeid for item in session.items),
         )
-    if gate.flagged(environ, "PYTEST_COLLECT_SELECTED_DIR"):
-        _write_tier_nodeids(
-            Path(environ["PYTEST_COLLECT_SELECTED_DIR"]),
-            items=session.items,
-        )
     if gate.flagged(environ, "PYTEST_COLLECT_TIERS"):
         _write_tier_files(Path(environ["PYTEST_COLLECT_TIERS"]), items=session.items)
 
@@ -207,23 +199,6 @@ def pytest_collection_modifyitems[ItemT: _Item](
     if deselected:
         config.hook.pytest_deselected(items=deselected)
         items[:] = kept
-
-
-def _write_tier_nodeids(destination: Path, *, items: Sequence[_Item]) -> None:
-    """Write one selected-nodeid file per PR pytest hook."""
-    by_hook = {
-        hook: [item.nodeid for item in items if tier.selects(_markers(item))]
-        for hook, tier in TIERS.items()
-    }
-    for hook_id, nodeids in by_hook.items():
-        _write_nodeids(destination / f"{hook_id}.txt", nodeids=nodeids)
-    # pragma: no mutate start -- every encoding mutant is UTF-8 on a UTF-8 host.
-    (destination / "selected-counts.json").write_text(
-        json.dumps({hook_id: len(nodeids) for hook_id, nodeids in by_hook.items()})
-        + "\n",
-        encoding="utf-8",
-    )
-    # pragma: no mutate end
 
 
 def _write_tier_files(destination: Path, *, items: Sequence[_Item]) -> None:
