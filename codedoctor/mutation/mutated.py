@@ -1571,6 +1571,17 @@ def _erase_unobservable(code: str, *, context: str) -> str:
             node.args[0] = _lowered(node.args[0])
         codec = _callee(node) in _CODEC_CALLS
         node.keywords = [k for k in node.keywords if k.arg not in _UNOBSERVABLE_FLAGS]
+        # ``zip`` reads ``strict`` only for its truth, and omitted it is ``False``.
+        if isinstance(node.func, ast.Name) and node.func.id == "zip":
+            node.keywords = [
+                k
+                for k in node.keywords
+                if not (
+                    k.arg == "strict"
+                    and isinstance(k.value, ast.Constant)
+                    and k.value.value in (False, None)
+                )
+            ]
         for keyword in node.keywords:
             if keyword.arg == "help" and isinstance(keyword.value, ast.Constant):
                 keyword.value = ast.Constant(value=None)
