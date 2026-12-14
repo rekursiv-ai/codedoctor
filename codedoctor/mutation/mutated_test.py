@@ -1466,6 +1466,11 @@ def test_a_function_whose_mutants_are_all_killed_passes(
             True,
         ),
         ("t = f(x, flag=False)", "t = f(x, flag=None)", False),
+        # ``zip``'s ``strict`` defaults to ``False`` and is read only for its truth.
+        ("z = zip(a, b, strict=False)", "z = zip(a, b, strict=None)", True),
+        ("z = zip(a, b, strict=False)", "z = zip(a, b, )", True),
+        ("z = zip(a, b, strict=False)", "z = zip(a, b, strict=True)", False),
+        ("z = f(a, b, strict=False)", "z = f(a, b, )", False),
         # A last ``case _`` that does what falling off the end does: the checker
         # demands it for exhaustiveness, and deleting it changes nothing.
         (
