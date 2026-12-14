@@ -2017,8 +2017,8 @@ wheels = [
 
 [[package]]
 name = "rekursiv-ai-typings"
-version = "0.1.30.dev14+g72613bcef"
-source = { git = "https://github.com/rekursiv-ai/typings?branch=main#72613bcefa11410b9b34de5c7d508c6a94e3593f" }
+version = "0.1.30.dev15+g530bb10bf"
+source = { git = "https://github.com/rekursiv-ai/typings?branch=main#530bb10bff6751a55b8e1d77cd4f1077946578d1" }
 
 [[package]]
 name = "requests"

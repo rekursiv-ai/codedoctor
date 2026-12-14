@@ -22,7 +22,7 @@ from mutmut import (
     __main__ as mutmut_main,
     configuration,
 )
-from mutmut.mutation import file_mutation
+from mutmut.mutation import file_mutation, trampoline
 from mutmut.mutation.data import SourceFileMutationData
 from mutmut.mutation.diff_apply import read_mutant_function
 from mutmut.mutation.pragma_handling import get_ignored_lines
@@ -631,12 +631,17 @@ def test_bootstrap_imports_generated_module_and_records_mutant_hits(
         assert after.__file__ == str(target)
         assert file_mutation.create_mutations is active_generator
         monkeypatch.setattr(state(), "_stats", set[str]())
-        monkeypatch.setenv("MUTANT_UNDER_TEST", "stats")
-        monkeypatch.setenv("MUTMUT_DEPENDENCY_DEPTH", "-1")
+        # Mutmut 3.10 reads both from its trampoline module, set as each run starts.
+        monkeypatch.setattr(trampoline, "_mutant_under_test", "stats")
+        monkeypatch.setattr(trampoline, "_dependency_tracking_depth", -1)
         function = cast(Callable[[], int], after.f)
         assert function() == 1
         assert state()._stats == {"bootstrap_probe.tools.adapter.x_f"}
-        monkeypatch.setenv("MUTANT_UNDER_TEST", f"{names[-1]}.x_f__mutmut_1")
+        monkeypatch.setattr(
+            trampoline,
+            "_mutant_under_test",
+            f"{names[-1]}.x_f__mutmut_1",
+        )
         assert function() == 2
     finally:
         for name in reversed(names):

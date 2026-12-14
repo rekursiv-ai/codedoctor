@@ -62,6 +62,8 @@ def test_only_a_mutant_run_that_ran_no_test_fails(
             "    raise AssertionError\n"
         ),
     )
+    # Mutmut 3.10 reads the active mutant from its module, set with the variable.
+    monkeypatch.setattr(trampoline, "_mutant_under_test", mutant)
     monkeypatch.setenv("MUTANT_UNDER_TEST", mutant)
     # The installed plugins (asyncio, randomly, xdist) are no part of a mutant run's
     # verdict, and their own warnings would land in this session.
@@ -112,6 +114,7 @@ def test_a_mutant_run_whose_thread_crashed_is_a_kill_not_an_escape(
             "    pass\n"
         ),
     )
+    monkeypatch.setattr(trampoline, "_mutant_under_test", "pkg.mod.x_f__mutmut_1")
     monkeypatch.setenv("MUTANT_UNDER_TEST", "pkg.mod.x_f__mutmut_1")
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
 

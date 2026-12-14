@@ -1,19 +1,17 @@
 {
   "traced": {
     "is_compiling": [
+      true,
+      true,
       true
-    ],
-    "lookups": [
-      ""
     ],
     "hits": []
   },
   "eager": {
     "is_compiling": [
+      false,
+      false,
       false
-    ],
-    "lookups": [
-      "stats"
     ],
     "hits": [
       "pkg.mod.x_shift"
