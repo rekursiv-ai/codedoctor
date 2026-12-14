@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Final, cast
 import os
 import sys
 
-from mutmut import configuration
+from mutmut import configuration, stats
+from mutmut.core import MutmutCallStack
 from mutmut.mutation import trampoline
 from mutmut.mutation.file_mutation import mutate_file_contents
 from treekle import json_loads
@@ -59,13 +60,7 @@ def stats_phase(
     source.write_text("def shift(x):\n    return x + 1\n")
     (tmp_path / "pyproject.toml").write_text('[tool.mutmut]\nsource_paths = ["."]\n')
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        trampoline,
-        "get_mutant_under_test",
-        trampoline.get_mutant_under_test,
-    )
-    monkeypatch.setattr(trampoline, "_mutant_under_test", None)
-    monkeypatch.setenv("MUTANT_UNDER_TEST", "stats")
+    _active(monkeypatch, "stats")
     configuration.reset_config()
     code = mutate_file_contents(str(source), source.read_text()).code
     module = ModuleType("pkg.mod")
@@ -80,13 +75,11 @@ class Phase:
 
     Attributes:
       is_compiling: Each answer the plugin's compile check gave, in order.
-      lookups: Each active mutant the trampoline read, in order.
       hits: Each function the stats bookkeeping recorded, in order.
 
     """
 
     is_compiling: list[bool] = field(default_factory=list)
-    lookups: list[str] = field(default_factory=list)
     hits: list[str] = field(default_factory=list)
 
 
@@ -96,9 +89,8 @@ def test_a_trampoline_replays_the_recorded_dynamo_trace(
 ) -> None:
     """Replay what a real ``fullgraph`` trace and an eager call showed the trampoline.
 
-    While Dynamo traces, the lookup reads no mutant and the bookkeeping, a
-    ``ContextVar`` Dynamo cannot trace, records nothing; the eager call after
-    reads ``stats`` and records the hit.
+    While Dynamo traces, the bookkeeping, a ``ContextVar`` Dynamo cannot trace,
+    reads empty and records nothing; the eager call after records the hit.
     """
     recorded = json_loads(TRACE.read_text(), dict[str, Phase])
     answers = iter(
@@ -116,22 +108,13 @@ def test_a_trampoline_replays_the_recorded_dynamo_trace(
         seen.hits.append(name)
 
     monkeypatch.setattr(mutmut_dynamo, "_is_compiling", [is_compiling])
-    monkeypatch.setattr(trampoline, "record_trampoline_hit", record)
+    monkeypatch.setattr(mutmut_dynamo, "_record", record)
     mutmut_dynamo.pytest_configure()
-    lookup = trampoline.get_mutant_under_test
-
-    def recorded_lookup() -> str:
-        name = lookup()
-        seen.lookups.append(name)
-        return name
-
-    monkeypatch.setattr(trampoline, "get_mutant_under_test", recorded_lookup)
     shift = cast("Callable[[int], int]", stats_phase.shift)
     for name, phase in recorded.items():
-        for _ in phase.lookups:
-            assert shift(1) == 2
+        assert shift(1) == 2
         assert seen == phase, name
-        for part in (seen.is_compiling, seen.lookups, seen.hits):
+        for part in (seen.is_compiling, seen.hits):
             part.clear()
 
 
@@ -140,31 +123,27 @@ def test_a_patched_is_compiling_does_not_hide_stats(
 ) -> None:
     from torch import compiler  # noqa: PLC0415 -- optional; see the module docstring.
 
-    monkeypatch.setattr(
-        trampoline,
-        "get_mutant_under_test",
-        trampoline.get_mutant_under_test,
-    )
-    monkeypatch.setattr(mutmut_dynamo, "_mutant_under_test", lambda: "stats")
+    hits: list[str] = []
+
+    def record(name: str, caller: str | None = None) -> None:
+        del caller
+        hits.append(name)
+
+    monkeypatch.setattr(mutmut_dynamo, "_record", record)
     # Bound before the patch, as the plugin's import does once torch is loaded.
     monkeypatch.setattr(mutmut_dynamo, "_is_compiling", [compiler.is_compiling])
     monkeypatch.setattr(compiler, "is_compiling", lambda: True)
-    mutmut_dynamo.pytest_configure()
 
-    assert trampoline.get_mutant_under_test() == "stats"
+    mutmut_dynamo._record_unless_compiling("pkg.mod.x_shift")
+
+    assert hits == ["pkg.mod.x_shift"]
 
 
 def test_the_stats_phase_is_kept_from_a_child_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A child records nothing, and finds no mutmut config from its own cwd."""
-    monkeypatch.setattr(
-        trampoline,
-        "get_mutant_under_test",
-        trampoline.get_mutant_under_test,
-    )
-    monkeypatch.setattr(trampoline, "_mutant_under_test", None)
-    monkeypatch.setenv("MUTANT_UNDER_TEST", "stats")
+    _active(monkeypatch, "stats")
     mutmut_dynamo.pytest_configure()
 
     assert os.environ.get("MUTANT_UNDER_TEST") is None
@@ -198,15 +177,41 @@ def test_a_child_still_runs_the_mutant_or_failure_under_test(
     monkeypatch: pytest.MonkeyPatch,
     name: str,
 ) -> None:
-    monkeypatch.setattr(
-        trampoline,
-        "get_mutant_under_test",
-        trampoline.get_mutant_under_test,
-    )
-    monkeypatch.setenv("MUTANT_UNDER_TEST", name)
+    _active(monkeypatch, name)
     mutmut_dynamo.pytest_configure()
 
     assert os.environ.get("MUTANT_UNDER_TEST") == name
+
+
+def test_a_trace_reads_an_empty_call_stack_and_changes_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While Dynamo traces, the stack reads empty and a push leaves it as it was."""
+    stack = mutmut_dynamo._TraceableCallStack
+    token = MutmutCallStack.set(("pkg.mod.x_outer", 1))
+    try:
+        monkeypatch.setattr(mutmut_dynamo, "_is_compiling", [lambda: True])
+        traced = (stack.get(), stack.set(("pkg.mod.x_inner", 2)))
+        monkeypatch.setattr(mutmut_dynamo, "_is_compiling", [lambda: False])
+        eager = stack.get()
+    finally:
+        MutmutCallStack.reset(token)
+
+    assert traced == ((None, 0), None)
+    assert eager == ("pkg.mod.x_outer", 1)
+
+
+def _active(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Make ``name`` the active mutant as mutmut does, and undo the plugin after."""
+    # Mutmut 3.10 reads the active mutant from its module, set with the variable.
+    monkeypatch.setattr(trampoline, "_mutant_under_test", name)
+    monkeypatch.setenv("MUTANT_UNDER_TEST", name)
+    monkeypatch.setattr(trampoline, "MutmutCallStack", MutmutCallStack)
+    monkeypatch.setattr(
+        trampoline,
+        "record_trampoline_hit",
+        stats.record_trampoline_hit,
+    )
 
 
 if __name__ == "__main__":
