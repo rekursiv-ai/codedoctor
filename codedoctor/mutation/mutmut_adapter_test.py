@@ -26,6 +26,7 @@ from mutmut.mutation import file_mutation, trampoline
 from mutmut.mutation.data import SourceFileMutationData
 from mutmut.mutation.diff_apply import read_mutant_function
 from mutmut.mutation.pragma_handling import get_ignored_lines
+from mutmut.mutation.trampoline_templates import mangle_function_name
 from mutmut.runners.harness import PytestRunner
 from mutmut.state import state
 
@@ -184,6 +185,101 @@ def test_invalid_selective_syntax_fails_closed(marker: str, prefix: str) -> None
         _generate(
             f'def f():\n    return "Cookie"  {prefix}# pragma: no mutate{marker}\n',
         )
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "# pyrefly: ignore[bad-override] -- Narrower on purpose.",
+        "# ty: ignore[invalid-assignment]",
+        "# noqa: SLF001",
+    ],
+)
+def test_a_skip_pragma_before_another_comment_reads_only_its_own_syntax(
+    comment: str,
+) -> None:
+    """The harness prefixes an unselected header's comment; its brackets are not labels."""
+    source = (
+        f"def skipped(x):  # pragma: no mutate block {comment}\n    return x + 1\n\n"
+        "def kept(x):\n    return x + 2\n"
+    )
+    generated = _generate(source)
+    assert generated.mutant_names
+    assert all(name.startswith("x_kept__mutmut_") for name in generated.mutant_names)
+    assert mutmut_adapter._function_hashes(source)
+
+
+@pytest.mark.parametrize(
+    ("comment", "spans"),
+    [
+        ("# pragma: no mutate", [(7, 26, "bare", ())]),
+        (
+            (
+                "# noqa: X # pragma: no mutate block # pragma: no mutate[truthiness]"
+                " # pragma: no mutate"
+            ),
+            [
+                (17, 43, "block", ()),
+                (43, 75, "bare", ("truthiness",)),
+                (75, 94, "bare", ()),
+            ],
+        ),
+        (
+            "# pragma: no mutate block -- Why. # pragma: no mutate",
+            [(7, 60, "block", ())],
+        ),
+        ("# pragma: no mutate block and more words", [(7, 47, "block", ())]),
+        ("# pragma: no mutate block, first, second", [(7, 47, "block", ())]),
+        ("# pragma: no mutate[truthiness] block", [(7, 44, "block", ("truthiness",))]),
+    ],
+)
+def test_directives_record_each_pragma_span_mode_and_labels(
+    comment: str,
+    spans: list[tuple[int, int, str, tuple[str, ...]]],
+) -> None:
+    """Each pragma spans to the next one, or to the comment's end after ``--``."""
+    source = f"def f():\n    x  {comment}\n"
+    assert list(mutmut_adapter._directives("mod.py", source=source)) == [
+        mutmut_adapter._Directive(
+            line=2,
+            column=column,
+            end_column=end_column,
+            labels=frozenset(labels),
+            mode=mode,
+            standalone=False,
+        )
+        for column, end_column, mode, labels in spans
+    ]
+
+
+@pytest.mark.parametrize(
+    ("comment", "message"),
+    [
+        ("# pragma: no mutate truthiness]", "invalid selective mutation pragma"),
+        ("# pragma: no mutate[truthiness", "invalid selective mutation pragma"),
+        ("# pragma: no mutate[nonsense]", "unknown or empty mutation label"),
+        ("# pragma: no mutate[truthiness] start", "start must be standalone"),
+    ],
+)
+def test_directive_errors_name_the_line_of_the_pragma(
+    comment: str,
+    message: str,
+) -> None:
+    source = f"def f():\n    x  {comment}\n"
+    with pytest.raises(ValueError, match=rf"^mod\.py:2: {message}$"):
+        mutmut_adapter._directives("mod.py", source=source)
+
+
+def test_a_selective_pragma_before_another_comment_keeps_its_labels() -> None:
+    source = (
+        'def f():\n    return read("Cookie", 1)  '
+        "# pragma: no mutate[case-insensitive] # noqa: X[y]\n"
+    )
+    variants = _variants(_generate(source))
+    assert variants
+    assert all(
+        '"cookie"' not in variant and '"COOKIE"' not in variant for variant in variants
+    )
 
 
 @pytest.mark.parametrize(
@@ -552,6 +648,8 @@ def test_distinct_scopes_do_not_consume_each_others_labels() -> None:
         ('read("Cookie")\n', "read(None)\n"),
         ('read("Cookie")\n', 'read("Cookie")\n'),
         ('read(b"Cookie")\n', 'read(b"cookie")\n'),
+        ('read("Cookie")\n', "read(name)\n"),
+        ('read("Cookie")\n', 'read(b"Cookie")\n'),
     ],
 )
 def test_predicate_rejects_nonlocal_or_non_string_changes(
@@ -578,6 +676,127 @@ def test_malformed_diagnostic_fields_do_not_match(value: str) -> None:
         mutant="XX" + value + "XX",
         label="diagnostic-text",
     )
+
+
+def test_diagnostic_fields_list_every_percent_conversion_in_order() -> None:
+    assert mutmut_adapter._diagnostic_fields("%X") == ([], ["%X"])
+    assert mutmut_adapter._diagnostic_fields("%s and %d") == ([], ["%s", "%d"])
+
+
+def test_a_hash_failure_names_the_anonymous_source() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"^<source>:2: invalid selective mutation pragma$",
+    ):
+        mutmut_adapter._function_hashes(
+            "def f():\n    return 1  # pragma: no mutate[truthiness\n",
+        )
+
+
+def test_a_function_hash_folds_in_each_line_s_policy_relative_to_its_def() -> None:
+    """The cache key is the native hash, this adapter, and each line's policy.
+
+    Lines are counted from the ``def``, so moving a function leaves its key
+    alone; each carries whether a blanket pragma covers it and its labels.
+    """
+    head = "import os\n\nclass Outer:\n    class Inner:\n        def f(self):\n"
+    labelled = (
+        head + "            a = os.sep  # pragma: no mutate[truthiness]\n"
+        "            return a\n"
+    )
+    key = mangle_function_name(name="f", class_name="Outer.Inner")
+    keys = [
+        mutmut_adapter._function_hashes(source)[key]
+        for source in (
+            head + "            a = os.sep\n            return a\n",
+            labelled,
+            head + "            a = os.sep\n"
+            "            return a  # pragma: no mutate[truthiness]\n",
+            head
+            + "            a = os.sep  # pragma: no mutate\n            return a\n",
+        )
+    ]
+    assert len(set(keys)) == 4
+    assert mutmut_adapter._function_hashes("\n\n" + labelled)[key] == keys[1]
+
+
+def test_pragma_rewriting_keeps_each_line_ending() -> None:
+    source = "x = 1  # pragma: no mutate\r\ny = 2\r\n"
+    directives = mutmut_adapter._directives("mod.py", source=source)
+    assert mutmut_adapter._pragma_source(source, directives=directives, active={0}) == (
+        "x = 1  # pragma: no mutate bare \r\ny = 2\r\n"
+    )
+
+
+def test_path_setup_forgets_the_adapter_and_every_parent_package(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(mutmut_adapter, "_NATIVE_SETUP_PATHS", lambda: None)
+    kept = ["codedoctor.mutation.mutmut_adapter", "codedoctor.mutation", "loop"]
+    for name in kept:
+        monkeypatch.setitem(sys.modules, name, sys.modules[name])
+    # A parent already forgotten must not stop the walk.
+    monkeypatch.delitem(sys.modules, "codedoctor")
+
+    mutmut_adapter._setup_source_paths()
+
+    assert not [name for name in kept if name in sys.modules]
+
+
+def test_generation_honors_coverage_selection_exclusion_and_configured_patterns(
+    tmp_path: Path,
+) -> None:
+    source = "def f():\n    return 1\n"
+    assert mutmut_adapter.mutate_file_contents("mod.py", source).mutant_names
+    assert not mutmut_adapter.mutate_file_contents("mod.py", source, set()).mutant_names
+    assert not mutmut_adapter.mutate_file_contents(
+        "mod.py",
+        source,
+        None,
+        {2},
+    ).mutant_names
+    assert not mutmut_adapter.create_mutations("mod.py", source, None, {2})[1]
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.mutmut]\nsource_paths = ["mod.py"]\n'
+        'do_not_mutate_patterns = ["return 1"]\n',
+    )
+    configuration.reset_config()
+    assert not mutmut_adapter.create_mutations("mod.py", source)[1]
+
+
+def test_generation_names_its_file_in_a_pragma_error() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"^pkg/mod\.py:2: invalid selective mutation pragma$",
+    ):
+        mutmut_adapter.mutate_file_contents(
+            "pkg/mod.py",
+            "def f():\n    return 1  # pragma: no mutate[truthiness\n",
+        )
+
+
+def test_usage_check_skips_unexamined_scopes_and_lists_every_unused_label() -> None:
+    policy = mutmut_adapter._Policy(
+        filename="mod.py",
+        blanket_source="",
+        scopes=(
+            mutmut_adapter._Scope(
+                line=1,
+                labels=frozenset({"truthiness"}),
+                lines=frozenset({1}),
+            ),
+            mutmut_adapter._Scope(
+                line=3,
+                labels=frozenset({"truthiness", "case-insensitive"}),
+                lines=frozenset({3}),
+            ),
+        ),
+    )
+    with pytest.raises(
+        ValueError,
+        match=r"^mod\.py:3: unused mutation labels: case-insensitive, truthiness$",
+    ):
+        policy.check_usage(examined={3}, matched={})
 
 
 def test_hashes_preserve_native_empty_and_accept_behavior() -> None:

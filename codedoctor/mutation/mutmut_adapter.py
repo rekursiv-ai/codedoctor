@@ -261,7 +261,7 @@ def _directives(filename: str, *, source: str) -> tuple[_Directive, ...]:
             )
             tail = token.string[marker.end() : end]
             syntax, separator, _ = tail.partition("--")
-            syntax = syntax.rstrip()
+            syntax = syntax.partition("#")[0].rstrip()
             labels = frozenset[str]()
             mode = syntax.strip().split(",", 1)[0].split(" ", 1)[0]
             standalone = not token.line[: token.start[1]].strip()
