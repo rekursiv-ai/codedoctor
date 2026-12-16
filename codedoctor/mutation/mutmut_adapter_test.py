@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import ast
+import functools
 import importlib
 import inspect
 import os
@@ -27,7 +28,7 @@ from mutmut.mutation.data import SourceFileMutationData
 from mutmut.mutation.diff_apply import read_mutant_function
 from mutmut.mutation.pragma_handling import get_ignored_lines
 from mutmut.mutation.trampoline_templates import mangle_function_name
-from mutmut.runners.harness import PytestRunner
+from mutmut.runners.harness import BadTestExecutionCommandsException, PytestRunner
 from mutmut.state import state
 
 import libcst as cst
@@ -527,6 +528,66 @@ def test_a_run_leaves_the_shared_temp_root_to_its_owners(
     assert abandoned.is_dir()
     basetemp = Path((rootdir / "basetemp").read_text())
     assert (basetemp.parent, basetemp.name[:9]) == (claimed, "basetemp-")
+
+
+@pytest.mark.parametrize(
+    ("failure", "arguments", "error"),
+    [
+        ("    raise ValueError('broken by the mutant')\n", [], ValueError),
+        ("", ["--absent-flag"], BadTestExecutionCommandsException),
+    ],
+    ids=["hook-raised", "usage-error"],
+)
+@pytest.mark.parametrize(
+    ("mutant", "killed"),
+    [("pkg.mod.x_f__mutmut_1", True), ("", False), ("stats", False)],
+    ids=["mutant", "clean", "stats"],
+)
+def test_only_a_mutant_that_keeps_pytest_from_starting_is_killed(
+    *,
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    arguments: list[str],
+    error: type[Exception],
+    mutant: str,
+    killed: bool,
+) -> None:
+    """Measured: a mutant breaking a conftest hook read "suspicious", never decided.
+
+    Mutmut tests mutants only after the clean run passed, so a pytest that cannot
+    start under one was broken by it; any other run keeps the native failure. The
+    inner conftest names the run's mutant as pytest starts: set before the call,
+    it would also choose which variant of the adapter itself runs.
+    """
+    (pytester.path / "pyproject.toml").write_text(
+        '[tool.mutmut]\nsource_paths = ["mod.py"]\n',
+    )
+    configuration.reset_config()
+    pytester.makeconftest(
+        "from mutmut.mutation import trampoline\n\n\n"
+        "def pytest_addoption(parser):\n"
+        f"    trampoline.set_mutant_under_test({mutant!r})\n{failure}",
+    )
+    pytester.makepyfile(probe_test="def test_passes():\n    pass\n")
+    monkeypatch.chdir(pytester.path)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setattr(tempfile, "tempdir", str(pytester.path))
+    before = trampoline.get_mutant_under_test()
+    monkeypatch.setenv("MUTANT_UNDER_TEST", before)
+    run = functools.partial(
+        PytestRunner().execute_pytest,
+        ["-q", "-p", "no:cacheprovider", *arguments, "probe_test.py"],
+        plugins=[_NoUnconfigureCollection()],
+    )
+    try:
+        if killed:
+            assert run() == pytest.ExitCode.TESTS_FAILED
+        else:
+            with pytest.raises(error):
+                run()
+    finally:
+        trampoline.set_mutant_under_test(before)
 
 
 @pytest.mark.parametrize("change", ["annotation", "implementation", "previously-empty"])
