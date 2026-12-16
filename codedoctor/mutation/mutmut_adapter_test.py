@@ -732,11 +732,13 @@ def test_path_setup_forgets_the_adapter_and_every_parent_package(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(mutmut_adapter, "_NATIVE_SETUP_PATHS", lambda: None)
-    kept = ["codedoctor.mutation.mutmut_adapter", "codedoctor.mutation", "loop"]
+    # From the module's own name: the export ships it as ``codedoctor.*``.
+    parts = mutmut_adapter.__name__.split(".")
+    kept = [".".join(parts[:end]) for end in range(len(parts), 0, -1)]
     for name in kept:
         monkeypatch.setitem(sys.modules, name, sys.modules[name])
     # A parent already forgotten must not stop the walk.
-    monkeypatch.delitem(sys.modules, "codedoctor")
+    monkeypatch.delitem(sys.modules, kept.pop(1))
 
     mutmut_adapter._setup_source_paths()
 
