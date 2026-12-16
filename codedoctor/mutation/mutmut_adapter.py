@@ -1,7 +1,9 @@
 """Filter selective mutation policies before native mutmut assigns candidate IDs.
 
 It also gives each pytest run of native mutmut a basetemp of its own, under the temp
-root the harness points inside the claim it removes.
+root the harness points inside the claim it removes, and counts a mutant that keeps
+pytest from starting as killed: mutmut tests mutants only after the clean run passed,
+so the mutant broke it, where native mutmut files the raise as "suspicious".
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ import tokenize
 from libcst.metadata import PositionProvider
 from mutmut import __main__ as mutmut_main
 from mutmut.__main__ import FileMutationResult
-from mutmut.mutation import file_mutation
+from mutmut.mutation import file_mutation, trampoline
 from mutmut.mutation.data import SourceFileMutationData
 from mutmut.mutation.file_mutation import MutationVisitor
 from mutmut.mutation.mutators import mutation_operators
@@ -41,6 +43,7 @@ from mutmut.runners.harness import PytestRunner
 from mutmut.utils.file_utils import setup_source_paths
 
 import libcst as cst
+import pytest
 
 
 _THIS: Final[Path] = Path(__file__).resolve()
@@ -634,7 +637,12 @@ def _setup_source_paths() -> None:
 def _execute_pytest(runner: PytestRunner, params: list[str], **kwargs: object) -> int:
     """Run native pytest with a fresh basetemp under the temp root."""
     basetemp = tempfile.mkdtemp(prefix="basetemp-")
-    return _NATIVE_EXECUTE(runner, [*params, f"--basetemp={basetemp}"], **kwargs)
+    try:
+        return _NATIVE_EXECUTE(runner, [*params, f"--basetemp={basetemp}"], **kwargs)
+    except Exception:
+        if "__mutmut_" not in trampoline.get_mutant_under_test():
+            raise
+        return pytest.ExitCode.TESTS_FAILED
 
 
 def _create_mutants_for_file(filename: Path, output_path: Path) -> FileMutationResult:
