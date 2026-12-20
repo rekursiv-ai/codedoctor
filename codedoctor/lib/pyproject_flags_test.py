@@ -101,7 +101,7 @@ def test_no_table_anywhere_keeps_the_parser_defaults(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("table", "fragment"),
     [
-        ('selec = "a"\n', "unknown key(s) ['selec']"),
+        ('selec = "a"\n', "unknown key(s) ['selec']"),  # spellchecker:disable-line
         ('select = ["a"]\n', "select: expected str, got list"),
         ('min-digits = "7"\n', "min-digits: expected int, got str"),
         ('exclude = "x"\n', "exclude: expected list, got str"),

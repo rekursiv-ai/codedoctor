@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 import fnmatch
 import itertools
@@ -13,7 +13,9 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import tomllib
 
+from tomlkit.items import Array
 from treekle import MutablePlainTree, from_plain
 from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
@@ -66,7 +68,7 @@ def install(root: Path, *, notebooks: bool = False) -> tuple[str, ...]:
             else "codedoctor[coverage,mutation]",
             "pre-commit",
             "ruff",
-            "codespell",
+            "typos",
             "ty",
             "pyrefly",
             "basedpyright",
@@ -100,6 +102,7 @@ def install(root: Path, *, notebooks: bool = False) -> tuple[str, ...]:
     _bootstrap_hooks(root)
     _update_gitignore(root)
     _write_biome(root)
+    _write_typos(root)
     return policy.overrides(tomlkit.parse(configured_project))
 
 
@@ -124,6 +127,15 @@ def project_config(text: str, *, name: str) -> str:
     document = tomlkit.parse(text)
     dependencies = policy.table(document, key="dependency-groups")
     dependencies.setdefault("pre-commit", [])
+    # Typos replaced codespell, and `hook_config` renames the hook that ran it.
+    specs = from_plain(
+        from_plain(dependencies.unwrap(), dict[str, MutablePlainTree])["pre-commit"],
+        list[str],
+    )
+    pre_commit = cast(Array, dependencies["pre-commit"])
+    for index in reversed(range(len(specs))):
+        if re.match(r"codespell(?![\w.-])", specs[index]):
+            del pre_commit[index]
     tool = policy.table(document, key="tool")
     uv = policy.table(tool, key="uv")
     if "project" not in document:
@@ -264,33 +276,45 @@ def _upgrade_hooks(text: str, *, expected: list[dict[str, object]]) -> str:
             identifier = fields.get("id")
             entry = fields.get("entry")
             if isinstance(identifier, ScalarNode) and isinstance(entry, ScalarNode):
+                values: dict[str, str] = {}
+                renamed = ""
                 match = re.match(r"(.*? -m )codedoctor\.([\w.]+)(?=\s|$)", entry.value)
                 if match and match[2] in commands:
-                    values = {
-                        "entry": match[1]
+                    values["entry"] = (
+                        match[1]
                         + "codedoctor "
                         + commands[match[2]]
-                        + entry.value[match.end() :],
-                    }
+                        + entry.value[match.end() :]
+                    )
                     if identifier.value == "houselint":
-                        values["id"] = "codedoctor-lint"
-                        name = fields.get("name")
-                        if isinstance(name, ScalarNode) and name.value == "houselint":
-                            values["name"] = "codedoctor-lint"
-                    for key, value in values.items():
-                        scalar = fields[key]
-                        assert isinstance(scalar, ScalarNode)
-                        # JSON strings are YAML scalars without line wrapping.
-                        replacement = json.dumps(value)
-                        if scalar.style in {"|", ">"}:
-                            replacement += "\n"
-                        changes.append(
-                            (
-                                position(scalar).index,
-                                position(scalar, end=True).index,
-                                replacement,
-                            ),
-                        )
+                        renamed = "codedoctor-lint"
+                # Typos replaced codespell; renaming the hook lets
+                # `_replace_owned_hooks` rewrite it whole, which also leaves no
+                # second spell checker running beside the new one.
+                elif identifier.value == "codespell" and re.search(
+                    r"(^|\s)codespell(\s|$)",
+                    entry.value,
+                ):
+                    renamed = "typos"
+                if renamed:
+                    values["id"] = renamed
+                    name = fields.get("name")
+                    if isinstance(name, ScalarNode) and name.value == identifier.value:
+                        values["name"] = renamed
+                for key, value in values.items():
+                    scalar = fields[key]
+                    assert isinstance(scalar, ScalarNode)
+                    # JSON strings are YAML scalars without line wrapping.
+                    replacement = json.dumps(value)
+                    if scalar.style in {"|", ">"}:
+                        replacement += "\n"
+                    changes.append(
+                        (
+                            position(scalar).index,
+                            position(scalar, end=True).index,
+                            replacement,
+                        ),
+                    )
             pending.extend(fields.values())
     for start, end, replacement in sorted(changes, reverse=True):
         text = text[:start] + replacement + text[end:]
@@ -511,10 +535,14 @@ def _hook_identity(
 
 def _hook_repos() -> list[dict[str, object]]:
     """Read the hooks every installed repository runs: the monorepo's, as exported."""
-    packaged = _THIS.with_name("install_hooks.yaml")
-    text = packaged.read_text() if packaged.is_file() else ""
-    config = from_plain(_document(text), dict[str, object])
+    config = from_plain(_document(_packaged("install_hooks.yaml")), dict[str, object])
     return from_plain(config["repos"], list[dict[str, object]])
+
+
+def _packaged(name: str) -> str:
+    """Read a file the package ships beside this module for installs to copy."""
+    packaged = _THIS.with_name(name)
+    return packaged.read_text() if packaged.is_file() else ""
 
 
 def _append_repos(text: str, *, repos: list[dict[str, object]]) -> str:
@@ -596,6 +624,24 @@ def _write_biome(root: Path) -> None:
     """Give the biome-check hook Codedoctor's settings unless the project has its own."""
     if not any((root / name).exists() for name in ("biome.json", "biome.jsonc")):
         shutil.copyfile(_THIS.with_name("install_biome.json"), root / "biome.json")
+
+
+# Typos reads the first of these it finds and ignores the rest, so writing ours
+# beside a project's own would silently replace the project's settings.
+def _write_typos(root: Path) -> None:
+    """Give the typos hook Codedoctor's settings unless the project has its own."""
+    project = root / "pyproject.toml"
+    tool = policy.table(
+        from_plain(
+            tomllib.loads(project.read_text()) if project.exists() else {},
+            dict[str, MutablePlainTree],
+        ),
+        key="tool",
+    )
+    if "typos" not in tool and not any(
+        (root / name).exists() for name in ("typos.toml", "_typos.toml", ".typos.toml")
+    ):
+        (root / "_typos.toml").write_text(_packaged("install_typos.toml"))
 
 
 def _update_gitignore(root: Path) -> None:

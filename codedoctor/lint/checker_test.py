@@ -2502,6 +2502,7 @@ def test_a_pyproject_without_the_table_is_passed_over(
 @pytest.mark.parametrize(
     ("table", "fragment"),
     [
+        # spellchecker:ignore-next-line -- a deliberate typo of ``select``.
         ('selec = "digits"\n', "unknown key(s) ['selec']"),
         ('select = ["digits"]\n', "select: expected str, got list"),
         ('select = "digits"\nexclude = ["*.py = nope"]\n', "unknown rule(s) ['nope']"),
