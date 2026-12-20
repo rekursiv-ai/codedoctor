@@ -5441,7 +5441,7 @@ _EXEMPT_PREFIXES: Final = (
     "ty:",
     "pyrefly:",
     "nosec",
-    "codespell:",
+    "spellchecker:",
 )
 _LOWER_WORD = re.compile(r"([a-z]+)[,.:;]?")
 _BANNER = re.compile(r"^[-=\u2500]{2,}(?:\s.*\s[-=\u2500]{2,})?\.?$")

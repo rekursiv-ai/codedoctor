@@ -5772,7 +5772,11 @@ def test_digits_rewrites_a_notebook_as_nbformat_writes_it(tmp_path: Path) -> Non
             "cells": [
                 {
                     "cell_type": "code",
-                    "source": ["s = 'caf\u00e9'\n", 3, "x = 12345\n"],
+                    "source": [
+                        "s = 'caf\u00e9'\n",  # spellchecker:disable-line
+                        3,
+                        "x = 12345\n",
+                    ],
                 },
             ],
         },
@@ -5780,6 +5784,7 @@ def test_digits_rewrites_a_notebook_as_nbformat_writes_it(tmp_path: Path) -> Non
 
     assert _fixed(tmp_path, DigitsRule(), notebook, name="n.ipynb") == (
         '{\n "cells": [\n  {\n   "cell_type": "code",\n   "source": [\n'
+        # spellchecker:ignore-next-line
         '    "s = \'caf\u00e9\'\\n",\n    "x = 12_345\\n"\n   ]\n  }\n ]\n}\n'
     )
 

@@ -177,7 +177,7 @@ def test_hook_config_creates_valid_empty_config(notebooks: bool | None) -> None:
         "actionlint",
         "uv-lock",
         "codedoctor-lint",
-        "codespell",
+        "typos",
         "ruff-check",
         "ruff-format",
         "biome-check",
@@ -796,6 +796,7 @@ def test_install_locks_dependencies_then_installs_only_pre_commit(
     packaged.with_name("install_hooks.yaml").write_text(_PACKAGED_HOOKS)
     packaged.with_name("install_defaults.toml").write_text("[tool.ruff]\n")
     packaged.with_name("install_biome.json").write_text("{}\n")
+    packaged.with_name("install_typos.toml").write_text("[default]\n")
     monkeypatch.setattr(install, "_THIS", packaged)
     monkeypatch.setattr(policy, "_THIS", packaged)
     if notebooks is None:
@@ -814,6 +815,7 @@ def test_install_locks_dependencies_then_installs_only_pre_commit(
     original_hooks = (tmp_path / ".pre-commit-config.yaml").read_text()
     assert ("id: nbstripout" in original_hooks) == bool(notebooks)
     assert ("id: jupytext-sync" in original_hooks) == bool(notebooks)
+    assert (tmp_path / "_typos.toml").read_text() == "[default]\n"
     install.install(tmp_path, notebooks=bool(notebooks))
     assert (tmp_path / "pyproject.toml").read_text() == original_project
     assert (tmp_path / ".pre-commit-config.yaml").read_text() == original_hooks
@@ -829,7 +831,7 @@ def test_install_locks_dependencies_then_installs_only_pre_commit(
         else "codedoctor[coverage,mutation]",
         "pre-commit",
         "ruff",
-        "codespell",
+        "typos",
         "ty",
         "pyrefly",
         "basedpyright",
@@ -1091,6 +1093,84 @@ def test_biome_settings_are_written_only_where_none_exist(
             "indentWidth": 2,
             "lineWidth": 88,
         }
+
+
+@pytest.mark.parametrize(
+    ("existing", "text", "kept"),
+    [
+        ("", "", False),
+        ("typos.toml", "[default]\n", True),
+        ("_typos.toml", "[default]\n", True),
+        (".typos.toml", "[default]\n", True),
+        ("pyproject.toml", "[tool.typos.default]\n", True),
+        ("pyproject.toml", "[tool.ruff]\n", False),
+    ],
+)
+def test_typos_settings_are_written_only_where_none_exist(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    existing: str,
+    text: str,
+    kept: bool,
+) -> None:
+    """Typos reads one settings file, so ours must never shadow a project's own."""
+    module = tmp_path / "wheel" / "install.py"
+    module.parent.mkdir()
+    module.with_name("install_typos.toml").write_text("[files]\n")
+    monkeypatch.setattr(install, "_THIS", module)
+    project = tmp_path / "project"
+    project.mkdir()
+    if existing:
+        (project / existing).write_text(text)
+    install._write_typos(project)
+    if kept:
+        assert sorted(path.name for path in project.iterdir()) == [existing]
+        assert (project / existing).read_text() == text
+    else:
+        assert (project / "_typos.toml").read_text() == "[files]\n"
+
+
+def test_hook_config_moves_a_codespell_hook_to_typos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    typos: dict[str, object] = {
+        "id": "typos",
+        "name": "typos",
+        "entry": "uv run typos",
+        "args": ["--force-exclude"],
+    }
+    monkeypatch.setattr(
+        install,
+        "_hook_repos",
+        lambda: [{"repo": "local", "hooks": [typos]}],
+    )
+    original = (
+        "repos:\n- repo: local\n  hooks:\n  - id: codespell\n    name: codespell\n"
+        "    entry: uv run codespell\n    args: [-w]\n    exclude: ^vendor/\n"
+    )
+    configured = install.hook_config(original)
+    assert yaml.safe_load(configured) == {
+        "repos": [{"repo": "local", "hooks": [{**typos, "exclude": "^vendor/"}]}],
+    }
+    assert install.hook_config(configured) == configured
+
+
+def test_a_project_hook_named_codespell_that_runs_something_else_is_kept() -> None:
+    expected: list[dict[str, object]] = [{"hooks": [{"entry": "uv run typos"}]}]
+    original = "hooks:\n- {id: codespell, entry: ./bin/spell}\n"
+    assert install._upgrade_hooks(original, expected=expected) == original
+
+
+def test_project_config_drops_codespell_from_the_pre_commit_group() -> None:
+    text = install.project_config(
+        '[dependency-groups]\npre-commit = ["codespell>=2.4.3", "codespellx", '
+        '"codespell[toml]", "ruff"]\n',
+        name="demo",
+    )
+    assert tomllib.loads(text)["dependency-groups"]["pre-commit"] == [
+        "codespellx",
+        "ruff",
+    ]
 
 
 def test_invalid_config_prevents_partial_setup(tmp_path: Path) -> None:
