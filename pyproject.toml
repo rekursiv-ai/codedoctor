@@ -53,6 +53,7 @@ dynamic = ["version"]
 
 [project.scripts]
 codedoctor = "codedoctor.cli:main"
+dubthee = "codedoctor.dubthee.dubthee:main"
 
 [dependency-groups]
 
