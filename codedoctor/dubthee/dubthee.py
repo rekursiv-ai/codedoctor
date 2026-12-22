@@ -668,12 +668,10 @@ def _files(root: Path, patterns: tuple[str, ...] = ("*",)) -> list[Path]:
     ]
 
 
+# A symlink's text is its target's, which the passes read on their own; read through the
+# link, the target is rewritten or reported twice.
 def _text_files(root: Path) -> list[Path]:
-    """Return the kept files under ``root`` that are not symlinks.
-
-    A symlink's text is its target's, which the passes read on their own; read
-    through the link, the target is rewritten or reported twice.
-    """
+    """Return the kept files under ``root`` that are not symlinks."""
     return [path for path in _files(root) if not path.is_symlink()]
 
 
