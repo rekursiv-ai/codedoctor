@@ -1248,6 +1248,63 @@ def test_only_declared_tiers_pass_an_empty_collection(
     assert (code == 0) is (allowed and (status == 0 or TIERS[name].allow_empty))
 
 
+@pytest.mark.parametrize(
+    ("expected", "statuses", "code"),
+    [
+        # Another shard has a test; none has; the check itself cannot collect.
+        ("a_test.py\n", [5, 0], 0),
+        ("a_test.py\n", [5, 5], 5),
+        ("a_test.py\n", [5, 2], 2),
+        # The run has no file that should: this shard's hold other tiers' tests; none.
+        ("", [5, 0], 0),
+        ("", [5, 5], 5),
+        # A shard that ran something answers for itself.
+        ("a_test.py\n", [0], 0),
+        ("a_test.py\n", [1], 1),
+        ("", [2], 2),
+    ],
+)
+def test_an_empty_shard_passes_only_while_its_run_has_tests(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    expected: str,
+    statuses: list[int],
+    code: int,
+) -> None:
+    listed = tmp_path / "pytest-global.expected"
+    listed.write_text(expected)
+    tools = fakes.Recorder(statuses=statuses)
+
+    assert (
+        testing.tier(
+            TIERS["pytest-global"],
+            context=fakes.context(
+                tmp_path,
+                tools,
+                PYTEST_FORCE_ALL="1",
+                PYTEST_SPLIT_ARGS="--group 1",
+                PYTEST_SHARD_EXPECTED=str(listed),
+            ),
+            plugin=None,
+        )
+        == code
+    )
+    assert len(tools.calls) == len(statuses)
+    assert capsys.readouterr().err == (
+        ""
+        if len(statuses) == 1
+        else "this shard ran no test; checking that another has one\n"
+        if expected
+        else "this shard ran no test; checking that other tiers do\n"
+    )
+    if len(statuses) == 2:
+        assert tools.calls[1] == [
+            *tools.calls[0],
+            *("-q", "--collect-only"),
+            *([f"--test-files={listed}"] if expected else ["-m", ""]),
+        ]
+
+
 @pytest.mark.parametrize("status", [0, 5, 2])
 def test_a_collection_counts_an_empty_one_as_success(
     tmp_path: Path,
