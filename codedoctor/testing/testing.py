@@ -278,6 +278,12 @@ def tier(spec: Tier, *, context: gate.Context, plugin: str | None) -> int:
     ``PYTHONUNBUFFERED=1``: pre-commit reads the hook through a pipe, so a tier
     killed for memory otherwise leaves no progress at all.
 
+    A shard that ran nothing (exit 5) is not a run that ran nothing. Under
+    ``PYTEST_SHARD_EXPECTED``, a listing of the run's files that should hold a
+    test of this tier, it passes when that listing still collects a test, which the
+    shard holding it runs; or, that listing empty, when its own files hold tests of
+    other tiers.
+
     Args:
       spec: The tier.
       context: What the gate reads and runs.
@@ -286,7 +292,8 @@ def tier(spec: Tier, *, context: gate.Context, plugin: str | None) -> int:
 
     Returns:
       exit_code: pytest's; 0 when the tier is skipped, its selection is empty,
-        or, under ``allow_empty``, nothing was collected.
+        or nothing was collected under ``allow_empty`` or by a shard whose run
+        still has tests.
 
     """
     environ = context.environ
@@ -338,22 +345,34 @@ def tier(spec: Tier, *, context: gate.Context, plugin: str | None) -> int:
             ],
         )
         return 0 if status in {0, 5} else status
-    status = context.run(
-        [
-            *pytest_argv,
-            *cov,
-            *select,
-            "-q",
-            "--tb=short",
-            "-p",
-            __name__,
-            *spec.extra,
-            *shlex.split(environ.get("PYTEST_PROGRESS_ARGS", "")),
-            *marker,
-            *split,
-        ],
-    )
-    return 0 if spec.allow_empty and status == 5 else status
+    argv = [
+        *pytest_argv,
+        *cov,
+        *select,
+        "-q",
+        "--tb=short",
+        "-p",
+        __name__,
+        *spec.extra,
+        *shlex.split(environ.get("PYTEST_PROGRESS_ARGS", "")),
+        *marker,
+        *split,
+    ]
+    status = context.run(argv)
+    if status == 5 and spec.allow_empty:
+        return 0
+    if status != 5 or not gate.flagged(environ, "PYTEST_SHARD_EXPECTED"):
+        return status
+    expected = Path(environ["PYTEST_SHARD_EXPECTED"])
+    # The shard's own command, its listing replaced: a fault in it that empties every
+    # shard, such as another rootdir, must empty this too, or the run passes untested.
+    if expected.read_bytes():
+        sys.stderr.write("this shard ran no test; checking that another has one\n")
+        check = [f"--test-files={expected}"]
+    else:
+        sys.stderr.write("this shard ran no test; checking that other tiers do\n")
+        check = ["-m", ""]
+    return context.run([*argv, "-q", "--collect-only", *check])
 
 
 class Flags(Protocol):
