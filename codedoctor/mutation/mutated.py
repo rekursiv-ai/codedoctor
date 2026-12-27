@@ -2325,11 +2325,12 @@ def _main() -> int:
         return 0
     if not filters:
         return 0
-    # Measured on 1178 mutants: one mutmut parent records 34 mutants/s with 8
-    # children and 37/s with 64. Past 8 children, only more parents help, so
-    # the budget is split across shards first: 24 workers ran 4 shards 3 at a
-    # time at 8 children each, the fourth waiting for a whole shard's run.
-    children = max(1, min(8, workers // len(shards)))
+    # Measured on 1443 mutants: one mutmut parent records 26 mutants/s with 8
+    # children, 38/s with 16, and no more with 32 or 64. Past 16 children, only
+    # more parents help, so the budget is split across shards first: 24 workers
+    # ran 4 shards 3 at a time at 8 children each, the fourth waiting for a whole
+    # shard's run.
+    children = max(1, min(16, workers // len(shards)))
     parallel = min(len(shards), max(1, workers // children))
     if flags.explain:
         sys.stderr.write(

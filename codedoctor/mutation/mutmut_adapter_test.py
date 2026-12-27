@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
+from importlib import metadata
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import ast
+import dataclasses
 import functools
+import gc
 import importlib
 import inspect
+import json
 import os
 import runpy
 import sys
@@ -23,7 +27,11 @@ from mutmut import (
     __main__ as mutmut_main,
     configuration,
 )
-from mutmut.mutation import file_mutation, trampoline
+from mutmut.mutation import (
+    data as mutation_data,
+    file_mutation,
+    trampoline,
+)
 from mutmut.mutation.data import SourceFileMutationData
 from mutmut.mutation.diff_apply import read_mutant_function
 from mutmut.mutation.pragma_handling import get_ignored_lines
@@ -80,6 +88,8 @@ def adapter_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
         mutmut_adapter._NATIVE_SETUP_PATHS,
     )
     monkeypatch.setattr(PytestRunner, "execute_pytest", PytestRunner.execute_pytest)
+    monkeypatch.setattr(mutation_data, "json", json)
+    monkeypatch.setattr(mutation_data, "astuple", dataclasses.astuple)
     mutmut_adapter.activate()
     yield
     configuration.reset_config()
@@ -448,11 +458,12 @@ def test_each_run_names_a_fresh_basetemp_under_the_temp_root(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Pytest wipes an explicit basetemp, and a snapshot's children run side by side."""
-    ran: list[tuple[list[str], dict[str, object]]] = []
+    ran: list[tuple[list[str], list[object]]] = []
+    given = object()
 
-    def native(runner: object, params: list[str], /, **kwargs: object) -> int:
+    def native(runner: object, params: list[str], /, *, plugins: list[object]) -> int:
         del runner
-        ran.append((params, kwargs))
+        ran.append((params, plugins))
         return 7
 
     monkeypatch.setattr(mutmut_adapter, "_NATIVE_EXECUTE", native)
@@ -460,12 +471,12 @@ def test_each_run_names_a_fresh_basetemp_under_the_temp_root(
     runner = cast(PytestRunner, object())
 
     codes = [
-        mutmut_adapter._execute_pytest(runner, ["-x", "t_test.py"], plugins=[]),
+        mutmut_adapter._execute_pytest(runner, ["-x", "t_test.py"], plugins=[given]),
         mutmut_adapter._execute_pytest(runner, ["-x", "t_test.py"]),
     ]
 
     assert codes == [7, 7]
-    assert [kwargs for _, kwargs in ran] == [{"plugins": []}, {}]
+    assert [plugins[:-1] for _, plugins in ran] == [[given], []]
     basetemps: list[Path] = []
     for params, _ in ran:
         *kept, basetemp = params
@@ -528,6 +539,108 @@ def test_a_run_leaves_the_shared_temp_root_to_its_owners(
     assert abandoned.is_dir()
     basetemp = Path((rootdir / "basetemp").read_text())
     assert (basetemp.parent, basetemp.name[:9]) == (claimed, "basetemp-")
+
+
+@pytest.mark.parametrize(
+    ("mutant", "unfrozen"),
+    [("pkg.mod.x_f__mutmut_1", 0), ("", 1), ("stats", 1)],
+    ids=["mutant", "clean", "stats"],
+)
+def test_only_a_mutant_run_keeps_the_inherited_heap_frozen(
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+    mutant: str,
+    unfrozen: int,
+) -> None:
+    """Measured: the rootdir conftest unfroze 555k objects before the last collection.
+
+    That collection then took 0.19 s of each mutant's 0.40 s.
+    """
+    calls: list[str] = []
+    monkeypatch.setattr(gc, "unfreeze", lambda: calls.append("unfreeze"))
+    # Named as pytest starts: before the call, it would also choose which variant of
+    # the adapter itself runs.
+    monkeypatch.setattr(trampoline, "_mutant_under_test", "")
+    monkeypatch.setenv("MUTANT_UNDER_TEST", "")
+    pytester.makeconftest(
+        "import gc\n\nfrom mutmut.mutation import trampoline\n\n\n"
+        "def pytest_addoption(parser):\n"
+        f"    trampoline.set_mutant_under_test({mutant!r})\n\n\n"
+        "def pytest_unconfigure():\n    gc.unfreeze()\n",
+    )
+    pytester.makepyfile(probe_test="def test_passes():\n    pass\n")
+    native = gc.unfreeze
+
+    assert _run_probe(pytester, monkeypatch) == 0
+
+    assert len(calls) == unfrozen
+    assert gc.unfreeze is native
+
+
+def test_pytest_startup_parses_an_installed_package_once_for_every_run(
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each start parsed every package's entry points once per ``-p`` it was given.
+
+    It also listed the files of each package that declares a pytest plugin.
+    """
+    installed = pytester.mkdir("installed")
+    _install(installed, name="scanned", group="other")
+    monkeypatch.syspath_prepend(str(installed))
+    reads: list[str] = []
+    native = metadata.PathDistribution.read_text
+
+    def read_text(
+        self: metadata.PathDistribution,
+        filename: str | os.PathLike[str],
+    ) -> str | None:
+        text = native(self, filename)
+        if text is not None and "scanned:sep" in text:
+            reads.append(str(filename))
+        return text
+
+    monkeypatch.setattr(metadata.PathDistribution, "read_text", read_text)
+    pytester.makepyfile(probe_plugin="", probe_test="def test_passes():\n    pass\n")
+    pytester.makeconftest(
+        "from importlib import metadata\n\n\n"
+        "def pytest_addoption(parser):\n"
+        "    assert metadata.distribution('scanned').files == []\n",
+    )
+    monkeypatch.syspath_prepend(str(pytester.path))
+
+    for _ in range(2):
+        assert _run_probe(pytester, monkeypatch, "-p", "probe_plugin") == 0
+
+    assert sorted(reads) == ["RECORD", "entry_points.txt"]
+
+
+def test_a_test_reads_installed_packages_as_they_are_now(
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What startup remembers must not reach the code under test."""
+    installed = pytester.mkdir("installed")
+    _install(installed, name="changing", group="before")
+    monkeypatch.syspath_prepend(str(installed))
+    monkeypatch.syspath_prepend(str(pytester.path))
+    entry_points = installed / "changing-1.dist-info" / "entry_points.txt"
+    pytester.makepyfile(
+        probe_plugin="",
+        probe_test=(
+            "from importlib import metadata\n"
+            "from pathlib import Path\n\n\n"
+            "def test_reads_the_change():\n"
+            f"    Path({str(entry_points)!r}).write_text('[after]\\nx = os:sep\\n')\n"
+            "    found = metadata.distribution('changing').entry_points\n"
+            "    assert [point.group for point in found] == ['after']\n"
+        ),
+    )
+
+    assert _run_probe(pytester, monkeypatch, "-p", "probe_plugin") == 0
+
+    [point] = metadata.distribution("changing").entry_points
+    assert point.group == "after"
 
 
 @pytest.mark.parametrize(
@@ -633,6 +746,29 @@ def test_policy_cache_invalidates_before_native_mtime_reuse(
     assert data.exit_code_by_key
     assert set(data.exit_code_by_key.values()) == {None}
     assert '"cookie"' not in output.read_text()
+
+
+def test_results_are_saved_on_one_line_that_native_mutmut_reads_back() -> None:
+    """Measured: 93% of the parent's time went to indenting this file, once per mutant."""
+    source = Path("mod.py")
+    output = Path("mutants/mod.py")
+    output.parent.mkdir()
+    source.write_text("def f():\n    x = read(1)\n    return x\n")
+    mutmut_main.create_mutants_for_file(source, output)
+    data = SourceFileMutationData(path=source)
+    data.load()
+    assert data.source_span_by_key
+    assert data.removed_span_by_key
+    name = next(iter(data.exit_code_by_key))
+    data.exit_code_by_key[name] = 1
+    data.durations_by_key[name] = 0.25
+
+    data.save()
+
+    assert len(data.meta_path.read_text().splitlines()) == 1
+    again = SourceFileMutationData(path=source)
+    again.load()
+    assert vars(again) == vars(data)
 
 
 def test_unchanged_policy_reuses_native_results_and_mtime() -> None:
@@ -1141,6 +1277,35 @@ def test_outside_candidate_span_does_not_render(
                 contained_by_top_level_function=function,
             ),
         )
+
+
+def _run_probe(
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+    *arguments: str,
+) -> int:
+    """Run ``probe_test.py`` in process through the adapted runner."""
+    (pytester.path / "pyproject.toml").write_text(
+        '[tool.mutmut]\nsource_paths = ["mod.py"]\n',
+    )
+    configuration.reset_config()
+    monkeypatch.chdir(pytester.path)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setattr(tempfile, "tempdir", str(pytester.path))
+    return PytestRunner().execute_pytest(
+        ["-q", "-p", "no:cacheprovider", *arguments, "probe_test.py"],
+        plugins=[_NoUnconfigureCollection()],
+    )
+
+
+def _install(root: Path, *, name: str, group: str) -> None:
+    """Write the metadata of an installed package with one entry point."""
+    folder = root / f"{name}-1.dist-info"
+    folder.mkdir()
+    (folder / "METADATA").write_text(f"Name: {name}\nVersion: 1\n")
+    (folder / "entry_points.txt").write_text(f"[{group}]\nx = {name}:sep\n")
+    # One absent file, which a listing leaves out.
+    (folder / "RECORD").write_text(f"{name}:sep,,\n")
 
 
 class _NoUnconfigureCollection:

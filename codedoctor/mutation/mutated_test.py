@@ -2494,7 +2494,7 @@ def test_main_reports_how_many_functions_the_sample_skipped(
 
 @pytest.mark.parametrize(
     "budget",
-    [(1, 1, 1), (3, 1, 2), (16, 8, 2), (20, 8, 2), (64, 8, 2)],
+    [(1, 1, 1), (3, 1, 2), (16, 8, 2), (40, 16, 2), (64, 16, 2)],
 )
 def test_main_runs_each_file_alone_within_the_worker_budget(
     tmp_path: Path,
@@ -2502,7 +2502,7 @@ def test_main_runs_each_file_alone_within_the_worker_budget(
     capsys: pytest.CaptureFixture[str],
     budget: tuple[int, int, int],
 ) -> None:
-    """Every file is its own shard; the budget splits across shards, at most 8 each."""
+    """Every file is its own shard; the budget splits across shards, at most 16 each."""
     workers, children, parallel = budget
     monkeypatch.chdir(tmp_path)
 
