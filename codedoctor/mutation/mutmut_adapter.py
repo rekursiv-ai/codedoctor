@@ -4,22 +4,30 @@ It also gives each pytest run of native mutmut a basetemp of its own, under the 
 root the harness points inside the claim it removes, and counts a mutant that keeps
 pytest from starting as killed: mutmut tests mutants only after the clean run passed,
 so the mutant broke it, where native mutmut files the raise as "suspicious".
+
+Every mutant runs a pytest session of its own in a forked child, so what a session costs
+beside its tests bounds the whole run: ``_Session`` spares each one two repeated scans.
+The one parent records every result, so ``_CompactJson`` keeps that write short.
 """
 
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
-from functools import wraps
+from dataclasses import dataclass, fields
+from functools import cache, partial, wraps
+from importlib import metadata
 from io import StringIO
+from operator import attrgetter
 from pathlib import Path
 from string import Formatter
-from typing import TYPE_CHECKING, Final, Protocol, TypeGuard, cast, override
+from typing import TYPE_CHECKING, Final, Protocol, TextIO, TypeGuard, cast, override
 
 import ast
+import gc
 import hashlib
 import inspect
+import json
 import os
 import re
 import sys
@@ -29,8 +37,12 @@ import tokenize
 from libcst.metadata import PositionProvider
 from mutmut import __main__ as mutmut_main
 from mutmut.__main__ import FileMutationResult
-from mutmut.mutation import file_mutation, trampoline
-from mutmut.mutation.data import SourceFileMutationData
+from mutmut.mutation import (
+    data as mutation_data,
+    file_mutation,
+    trampoline,
+)
+from mutmut.mutation.data import SourceFileMutationData, SourceSpan
 from mutmut.mutation.file_mutation import MutationVisitor
 from mutmut.mutation.mutators import mutation_operators
 from mutmut.mutation.pragma_handling import (
@@ -50,7 +62,7 @@ _THIS: Final[Path] = Path(__file__).resolve()
 _CWD: Final[Path] = _THIS.parent
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Generator, Iterator, Sequence
 
     from mutmut.mutation.file_mutation import MutatedFile, Mutation
     from mutmut.mutation.pragma_handling import IgnoredCode
@@ -75,7 +87,8 @@ class _Execute(Protocol):
         runner: PytestRunner,
         params: list[str],
         /,
-        **kwargs: object,
+        *,
+        plugins: Sequence[object] = ...,
     ) -> int: ...
 
 
@@ -96,6 +109,11 @@ def activate() -> None:
     mutmut_main.create_mutants_for_file = _create_mutants_for_file  # ty: ignore[invalid-assignment] -- Native module-function replacement is this adapter's extension seam.
     wraps(_NATIVE_EXECUTE, assigned=())(_execute_pytest)
     cast(_Runners, PytestRunner).execute_pytest = _execute_pytest
+    mutation_data.__dict__.update(
+        json=_CompactJson,
+        # ``dataclasses.astuple`` deep-copies: most of what the write then still cost.
+        astuple=attrgetter(*(f.name for f in fields(SourceSpan))),
+    )
 
 
 def mutate_file_contents(
@@ -634,15 +652,74 @@ def _setup_source_paths() -> None:
 # runs' directories. A directory per run: pytest wipes an explicit basetemp, and a
 # snapshot's children run side by side. The harness points the temp root inside the
 # claim it removes (``mutated._mutmut_env``).
-def _execute_pytest(runner: PytestRunner, params: list[str], **kwargs: object) -> int:
+def _execute_pytest(
+    runner: PytestRunner,
+    params: list[str],
+    *,
+    plugins: Sequence[object] = (),
+) -> int:
     """Run native pytest with a fresh basetemp under the temp root."""
     basetemp = tempfile.mkdtemp(prefix="basetemp-")
+    session = _Session()
     try:
-        return _NATIVE_EXECUTE(runner, [*params, f"--basetemp={basetemp}"], **kwargs)
+        return _NATIVE_EXECUTE(
+            runner,
+            [*params, f"--basetemp={basetemp}"],
+            plugins=[*plugins, session],
+        )
     except Exception:
         if "__mutmut_" not in trampoline.get_mutant_under_test():
             raise
         return pytest.ExitCode.TESTS_FAILED
+    finally:
+        session.startup.undo()
+
+
+# Measured on ``priml/train/ema.py``, 0.40 s a mutant with 0.03 s of tests: the last
+# collection took 0.19 s, and parsing 422 packages' entry points nine times 0.1 s.
+class _Session:
+    """Plugin sparing one pytest session the work its parent process already did.
+
+    Pytest's startup reads what each installed package declares once per ``-p``; a
+    forked child finds the parent's answers remembered. They are forgotten before
+    any test runs, so the code under test reads its packages as they are.
+    """
+
+    def __init__(self) -> None:
+        self.startup = pytest.MonkeyPatch()
+        for name in ("entry_points", "files"):
+            self.startup.setattr(
+                metadata.PathDistribution,
+                name,
+                property(partial(_remembered, name)),
+            )
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_configure(self) -> None:
+        """Stop remembering: startup is over."""
+        self.startup.undo()
+
+    # The conftest unfreezes for the interpreter's teardown, which a mutant's child
+    # skips (``os._exit``). Pytest still collects what the tests left behind.
+    @pytest.hookimpl(wrapper=True)
+    def pytest_unconfigure(self) -> Generator[None, object, object]:
+        """Keep the heap a mutant inherited frozen through pytest's last collection."""
+        with pytest.MonkeyPatch.context() as patch:
+            if "__mutmut_" in trampoline.get_mutant_under_test():
+                patch.setattr(gc, "unfreeze", lambda: None)
+            return (yield)
+
+
+def _remembered(name: str, package: metadata.PathDistribution) -> object:
+    """Return ``package``'s property ``name``, read once per metadata directory."""
+    return _declared(cast(Path, package._path), name)  # noqa: SLF001 -- Two objects of one package share nothing else.
+
+
+@cache
+def _declared(path: Path, name: str) -> object:
+    # ``super`` reaches the native property under the one ``_Session`` put over it.
+    package = metadata.PathDistribution(path)
+    return cast(object, getattr(super(metadata.PathDistribution, package), name))
 
 
 def _create_mutants_for_file(filename: Path, output_path: Path) -> FileMutationResult:
@@ -655,6 +732,21 @@ def _create_mutants_for_file(filename: Path, output_path: Path) -> FileMutationR
             pass
         os.utime(output_path, (filename.stat().st_atime, filename.stat().st_mtime))
     return _NATIVE_CREATE_FILE(filename, output_path)
+
+
+# Mutmut rewrites a file's whole record after each of its mutants. Indented, that goes
+# through ``json``'s Python encoder: 93% of the parent's time on a 344-mutant file.
+class _CompactJson:
+    """The part of ``json`` mutmut keeps results with, writing one unindented line."""
+
+    JSONDecodeError = json.JSONDecodeError
+    load = json.load
+
+    @classmethod
+    def dump(cls, value: object, file: TextIO, **layout: int) -> None:
+        """Write ``value`` through the C encoder, which cannot indent."""
+        del layout
+        _ = file.write(json.dumps(value))
 
 
 class _Runners(Protocol):
